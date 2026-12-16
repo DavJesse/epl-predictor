@@ -44,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_pred.add_argument("--date", type=str, default=None, help="Optional match date (YYYY-MM-DD).")
     p_pred.add_argument("--offline", action="store_true", help="Use cached local history only without web fetch.")
 
+    # serve
+    p_srv = sub.add_parser("serve", help="Start the read-only FastAPI web server (binds 127.0.0.1 by default).")
+    p_srv.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default 127.0.0.1).")
+    p_srv.add_argument("--port", type=int, default=8000, help="Bind port (default 8000).")
+    p_srv.add_argument("--reload", action="store_true", help="Enable Uvicorn auto-reload for local development.")
+
     return parser
 
 
@@ -76,6 +82,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0 if result is not None else 1
         _interactive_cli()
+    elif args.command == "serve":
+        import uvicorn
+
+        uvicorn.run(
+            "src.web.app:app",
+            host=args.host,
+            port=args.port,
+            reload=args.reload,
+        )
     return 0
 
 
