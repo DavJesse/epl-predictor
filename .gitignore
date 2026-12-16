@@ -11,8 +11,9 @@ frontend/dist/
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints
 
-# VS Code
+# VS Code & Windows WSL metadata
 .vscode/
+*:Zone.Identifier
 
 # Data (NEVER commit large datasets)
 data/*
