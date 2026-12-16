@@ -168,6 +168,18 @@ class TestReadOnlyWebAPI(unittest.TestCase):
         self.assertNotIn("*", parse_allowed_origins("*, https://demo.example"))
         self.assertNotIn("*", parse_allowed_hosts("*, demo.example"))
 
+        # Render's automatic RENDER_EXTERNAL_HOSTNAME is honored safely without wildcards
+        prev_render = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+        try:
+            os.environ["RENDER_EXTERNAL_HOSTNAME"] = "epl-demo.onrender.com"
+            self.assertIn("epl-demo.onrender.com", parse_allowed_hosts())
+            self.assertIn("https://epl-demo.onrender.com", parse_allowed_origins())
+        finally:
+            if prev_render is None:
+                os.environ.pop("RENDER_EXTERNAL_HOSTNAME", None)
+            else:
+                os.environ["RENDER_EXTERNAL_HOSTNAME"] = prev_render
+
         # Untrusted Host header rejected with 400
         evil_client = TestClient(self.app, base_url="http://evil.example")
         self.assertEqual(evil_client.get("/api/health").status_code, 400)
