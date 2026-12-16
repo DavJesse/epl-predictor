@@ -57,18 +57,30 @@ STRICT_CSP = (
 def parse_allowed_origins(raw: str | None = None) -> list[str]:
     """Parse comma-separated CORS origins from env, strictly forbidding wildcard '*'."""
     value = raw if raw is not None else os.getenv("EPL_ALLOWED_ORIGINS", "")
-    if not value.strip():
-        return list(DEFAULT_ALLOWED_ORIGINS)
-    origins = [o.strip().rstrip("/") for o in value.split(",") if o.strip() and o.strip() != "*"]
+    origins = (
+        [o.strip().rstrip("/") for o in value.split(",") if o.strip() and o.strip() != "*"]
+        if value.strip()
+        else list(DEFAULT_ALLOWED_ORIGINS)
+    )
+    render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    if raw is None and render_host and render_host != "*":
+        render_origin = f"https://{render_host}"
+        if render_origin not in origins:
+            origins.append(render_origin)
     return origins or list(DEFAULT_ALLOWED_ORIGINS)
 
 
 def parse_allowed_hosts(raw: str | None = None) -> list[str]:
     """Parse comma-separated trusted hosts from env, strictly forbidding wildcard '*'."""
     value = raw if raw is not None else os.getenv("EPL_ALLOWED_HOSTS", "")
-    if not value.strip():
-        return list(DEFAULT_ALLOWED_HOSTS)
-    hosts = [h.strip() for h in value.split(",") if h.strip() and h.strip() != "*"]
+    hosts = (
+        [h.strip() for h in value.split(",") if h.strip() and h.strip() != "*"]
+        if value.strip()
+        else list(DEFAULT_ALLOWED_HOSTS)
+    )
+    render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    if raw is None and render_host and render_host != "*" and render_host not in hosts:
+        hosts.append(render_host)
     return hosts or list(DEFAULT_ALLOWED_HOSTS)
 
 
