@@ -1,57 +1,59 @@
-import pandas as pd
+"""Constrained Random Forest baseline trainer (chronological holdout, bug-fixed).
+
+Note: On noisy EPL match data, the Dixon-Coles + Regularized LogReg + Regularized XGBoost
+ensemble (`src/models/train_ensemble.py`) is the recommended production model. This script
+provides an honest, depth-constrained Random Forest baseline for comparison.
+"""
+
+from __future__ import annotations
+
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, classification_report
-from sklearn.model_selection import train_test_split
-import joblib
-import os
 
-# Paths
-DATA_PATH = os.path.join("data", "processed", "epl_training_data.csv")
-MODEL_PATH = os.path.join("models_registry", "outcome_model_v1.pkl")
+from src.config import FEATURE_COLUMNS, PROCESSED_DATA_PATH, RANDOM_SEED, TARGET_COLUMN
+from src.models.evaluate import (
+    benchmark_market_odds,
+    compute_sample_weights,
+    encode_targets,
+    evaluate_predictions,
+    format_metrics_table,
+    normalize_probs,
+    walk_forward_season_splits,
+)
+from src.models.train_ensemble import _load_clean_training_df
 
-def train():
-    print("Loading data...")
-    df = pd.read_csv(DATA_PATH)
-    
-    # 1. Drop rows with missing values (the first 5 games of every season usually have NaNs for form)
-    df = df.dropna()
-    
-    # 2. Define our "Features" (X) and "Target" (y)
-    # We want to predict 'Result' (H, D, A) using the Form metrics
-    features = [
-        'Home_Points_Avg', 'Away_Points_Avg', 
-        'Home_Goals_Avg', 'Away_Goals_Avg',
-        'Home_Conceded_Avg', 'Away_Conceded_Avg'
-    ]
-    target = 'FTR' # H (Home Win), D (Draw), A (Away Win)
-    
-    X = df[features]
-    y = df[target]
-    
-    # 3. Split Data (Standard Split)
-    # Ideally we split by DATE (train on past, test on future), but for a first test, 
-    # random split is okay to just see if the code works.
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-    
-    print(f"   Training on {len(X_train)} matches, testing on {len(X_test)} matches.")
-    
-    # 4. Initialize and Train the Model
-    # n_estimators=100 means "create 100 decision trees"
-    model = RandomForestClassifier(n_estimators=100, random_state=42)
-    model.fit(X_train, y_train)
-    
-    # 5. Evaluate
-    predictions = model.predict(X_test)
-    accuracy = accuracy_score(y_test, predictions)
-    
-    print(f"\nModel Accuracy: {accuracy:.2%}")
-    print("\nDetailed Report:")
-    print(classification_report(y_test, predictions))
-    
-    # 6. Save the model so we can use it later
-    os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-    joblib.dump(model, MODEL_PATH)
-    print(f"Model saved to {MODEL_PATH}")
+
+def train(data_path: str = PROCESSED_DATA_PATH) -> RandomForestClassifier:
+    """Evaluate a regularized Random Forest baseline on the latest chronological season."""
+    df = _load_clean_training_df(data_path)
+    splits = walk_forward_season_splits(df, min_train_seasons=2, max_eval_seasons=1)
+    test_season, train_idx, test_idx = splits[-1]
+
+    train_df = df.loc[train_idx]
+    test_df = df.loc[test_idx]
+    X_tr, y_tr = train_df[FEATURE_COLUMNS], encode_targets(train_df[TARGET_COLUMN])
+    X_te, y_te = test_df[FEATURE_COLUMNS], encode_targets(test_df[TARGET_COLUMN])
+    w_tr = compute_sample_weights(train_df, ref_date=test_df["Date"].min())
+
+    # Constrain depth and leaf size to prevent severe overfitting on noisy match features
+    model = RandomForestClassifier(
+        n_estimators=300,
+        max_depth=5,
+        min_samples_leaf=20,
+        max_features="sqrt",
+        random_state=RANDOM_SEED,
+        n_jobs=-1,
+    )
+    model.fit(X_tr, y_tr, sample_weight=w_tr)
+    probs = normalize_probs(model.predict_proba(X_te))
+
+    print(f"Regularized Random Forest Baseline (holdout season {test_season}, n={len(test_df)}):")
+    rows = [("Constrained Random Forest", evaluate_predictions(y_te, probs))]
+    for bm_name, bm_metrics in benchmark_market_odds(test_df, y_te).items():
+        rows.append((bm_name, bm_metrics))
+    print(format_metrics_table(rows))
+    return model
+
 
 if __name__ == "__main__":
     train()
