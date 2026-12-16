@@ -17,16 +17,30 @@ WORKDIR /app
 # Create non-root user
 RUN useradd --create-home --shell /usr/sbin/nologin appuser
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# Install lean production runtime dependencies (excludes Jupyter/plotting dev packages)
+RUN pip install --no-cache-dir \
+    pandas \
+    numpy \
+    scipy \
+    scikit-learn \
+    xgboost \
+    fastapi \
+    "uvicorn[standard]" \
+    pyyaml \
+    requests
 
 COPY main.py ./
 COPY docs/api.yml ./docs/api.yml
 COPY src/ ./src/
 COPY scripts/ ./scripts/
-COPY data/raw/epl_history_raw.csv ./data/raw/epl_history_raw.csv
-COPY models_registry/ ./models_registry/
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+
+# Download latest EPL seasons, build features, and train pure-JSON ensemble during image build
+RUN mkdir -p data/raw data/processed models_registry \
+    && python main.py download \
+    && python main.py features \
+    && python main.py train \
+    && rm -rf data/processed data/raw/seasons
 
 RUN chown -R appuser:appuser /app
 USER appuser
