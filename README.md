@@ -73,7 +73,7 @@ python main.py serve   # Serves both /api/* and frontend/dist on http://127.0.0.
 ```
 
 ### OpenAPI / Swagger Specification (`docs/api.yml`)
-The canonical OpenAPI 3.1 contract lives in [docs/api.yml](docs/api.yml) and is verified against drift by `tests/test_api.py`. Regenerate after any schema change:
+The canonical OpenAPI 3.0.3 contract lives in [docs/api.yml](docs/api.yml) and is verified against drift by `tests/test_api.py`. Regenerate after any schema change:
 ```bash
 python scripts/export_openapi.py
 ```

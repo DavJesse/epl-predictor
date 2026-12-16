@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 import pandas as pd
 import yaml
 
+from scripts.export_openapi import build_openapi_30_schema
 from src.config import ENSEMBLE_BUNDLE_PATH, PROJECT_ROOT, RAW_DATA_PATH
 from src.data.loader import load_raw_data
 from src.features.build_features import extract_upcoming_match_features
@@ -112,7 +113,8 @@ class TestReadOnlyWebAPI(unittest.TestCase):
         self.assertTrue(os.path.exists(api_yml_path), "docs/api.yml must exist.")
         with open(api_yml_path, "r", encoding="utf-8") as f:
             disk_schema = yaml.safe_load(f)
-        live_schema = self.app.openapi()
+        live_schema = build_openapi_30_schema(self.app)
+        self.assertEqual(disk_schema.get("openapi"), "3.0.3")
         self.assertEqual(disk_schema, live_schema)
 
     def test_input_validation_and_injection_fuzzing(self) -> None:

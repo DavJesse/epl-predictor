@@ -1,4 +1,4 @@
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: EPL Match Predictor API
   description: Read-only probabilistic English Premier League (EPL) match forecasting
@@ -277,24 +277,21 @@ components:
           - PASS
           title: Signal
         recommended_outcome:
-          anyOf:
-          - type: string
-            enum:
-            - H
-            - D
-            - A
-          - type: 'null'
           title: Recommended Outcome
+          type: string
+          enum:
+          - H
+          - D
+          - A
+          nullable: true
         recommended_ev:
-          anyOf:
-          - type: number
-          - type: 'null'
           title: Recommended Ev
+          type: number
+          nullable: true
         recommended_stake:
-          anyOf:
-          - type: number
-          - type: 'null'
           title: Recommended Stake
+          type: number
+          nullable: true
       type: object
       required:
       - ev_threshold
@@ -347,16 +344,19 @@ components:
       properties:
         H:
           type: number
-          exclusiveMinimum: 1.0
           title: H
+          minimum: 1.0
+          exclusiveMinimum: true
         D:
           type: number
-          exclusiveMinimum: 1.0
           title: D
+          minimum: 1.0
+          exclusiveMinimum: true
         A:
           type: number
-          exclusiveMinimum: 1.0
           title: A
+          minimum: 1.0
+          exclusiveMinimum: true
       type: object
       required:
       - H
@@ -421,9 +421,10 @@ components:
       properties:
         status:
           type: string
-          const: ok
           title: Status
           default: ok
+          enum:
+          - ok
         n_matches:
           type: integer
           title: N Matches
@@ -494,27 +495,27 @@ components:
         H:
           type: number
           maximum: 1000.0
-          exclusiveMinimum: 1.01
           title: H
           description: Decimal odds for Home Win.
-          examples:
-          - 1.37
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 1.37
         D:
           type: number
           maximum: 1000.0
-          exclusiveMinimum: 1.01
           title: D
           description: Decimal odds for Draw.
-          examples:
-          - 5.6
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 5.6
         A:
           type: number
           maximum: 1000.0
-          exclusiveMinimum: 1.01
           title: A
           description: Decimal odds for Away Win.
-          examples:
-          - 7.6
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 7.6
       additionalProperties: false
       type: object
       required:
@@ -566,19 +567,18 @@ components:
           title: Away Team
           description: Canonical away club name.
         match_date:
-          anyOf:
-          - type: string
-            format: date
-          - type: 'null'
           title: Match Date
           description: Optional ISO fixture date (YYYY-MM-DD). Defaults to current
             date aligned with dataset.
+          type: string
+          format: date
+          nullable: true
         odds:
-          anyOf:
-          - $ref: '#/components/schemas/OddsInput'
-          - type: 'null'
           description: Optional bookmaker decimal odds for Expected Value (EV) & Kelly
             stake sizing.
+          allOf:
+          - $ref: '#/components/schemas/OddsInput'
+          nullable: true
         ev_threshold:
           type: number
           maximum: 0.5
@@ -590,11 +590,12 @@ components:
         kelly_fraction:
           type: number
           maximum: 0.5
-          exclusiveMinimum: 0.0
           title: Kelly Fraction
           description: Fractional Kelly multiplier for conservative stake sizing (default
             0.25).
           default: 0.25
+          minimum: 0.0
+          exclusiveMinimum: true
       additionalProperties: false
       type: object
       required:
@@ -602,8 +603,8 @@ components:
       - away_team
       title: PredictRequest
       description: Input payload for forecasting an upcoming EPL match.
-      examples:
-      - away_team: Man United
+      example:
+        away_team: Man United
         ev_threshold: 0.03
         home_team: Arsenal
         kelly_fraction: 0.25
@@ -620,9 +621,9 @@ components:
         forecast:
           $ref: '#/components/schemas/ForecastPayload'
         ev_analysis:
-          anyOf:
+          allOf:
           - $ref: '#/components/schemas/EvAnalysis'
-          - type: 'null'
+          nullable: true
       type: object
       required:
       - matchup
@@ -749,3 +750,6 @@ components:
       - historical_teams
       title: TeamsResponse
       description: Canonical clubs available for match prediction.
+servers:
+- url: http://127.0.0.1:8000
+  description: Local FastAPI server
