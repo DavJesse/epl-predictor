@@ -108,8 +108,8 @@ class TestReadOnlyWebAPI(unittest.TestCase):
             )
 
     def test_openapi_api_yml_matches_live_schema(self) -> None:
-        api_yml_path = os.path.join(PROJECT_ROOT, "api.yml")
-        self.assertTrue(os.path.exists(api_yml_path), "api.yml must exist at repository root.")
+        api_yml_path = os.path.join(PROJECT_ROOT, "docs", "api.yml")
+        self.assertTrue(os.path.exists(api_yml_path), "docs/api.yml must exist.")
         with open(api_yml_path, "r", encoding="utf-8") as f:
             disk_schema = yaml.safe_load(f)
         live_schema = self.app.openapi()

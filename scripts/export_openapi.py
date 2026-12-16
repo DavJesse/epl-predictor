@@ -1,4 +1,4 @@
-"""Export FastAPI's OpenAPI 3.1 schema deterministically to root-level api.yml."""
+"""Export FastAPI's OpenAPI 3.1 schema deterministically to docs/api.yml."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from src.web.app import create_app  # noqa: E402
 
 def export_openapi(output_path: str | None = None) -> str:
     """Serialize FastAPI's live OpenAPI schema to YAML."""
-    target = output_path or os.path.join(REPO_ROOT, "api.yml")
+    target = output_path or os.path.join(REPO_ROOT, "docs", "api.yml")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
     app = create_app(frontend_dist_dir="__nonexistent__")
     schema = app.openapi()
     with open(target, "w", encoding="utf-8") as f:

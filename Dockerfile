@@ -20,7 +20,8 @@ RUN useradd --create-home --shell /usr/sbin/nologin appuser
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py api.yml ./
+COPY main.py ./
+COPY docs/api.yml ./docs/api.yml
 COPY src/ ./src/
 COPY scripts/ ./scripts/
 COPY data/raw/epl_history_raw.csv ./data/raw/epl_history_raw.csv
