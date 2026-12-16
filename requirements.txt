@@ -1,19 +1,20 @@
-# Data Manipulation
+# Data Manipulation & Scientific Computing
 pandas
 numpy
+scipy
 
 # Machine Learning
 scikit-learn
 xgboost
-joblib                # For saving/loading models
+joblib
 
-# Web Scraping & API
+# Web Scraping & HTTP
 requests
 beautifulsoup4
-lxml                  # Faster HTML parser
+lxml
 
-# Notebooks
+# Notebooks & Visualization
 jupyterlab
 notebook
-matplotlib            # For plotting graphs
-seaborn               # Prettier graphs
+matplotlib
+seaborn
