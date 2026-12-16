@@ -7,6 +7,13 @@
     font-family: 'Fira Sans', system-ui, -apple-system, sans-serif;
     color: #0f172a;
     background-color: #f8fafc;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color: #f1f5f9;
+    background-color: #020617;
+    color-scheme: dark;
   }
 
   .tabular-nums {

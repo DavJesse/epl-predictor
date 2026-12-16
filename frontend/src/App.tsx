@@ -10,6 +10,7 @@ import type { ActiveTab } from './components/Navbar';
 import { ProbabilityPanel } from './components/ProbabilityPanel';
 import { ScorelineHeatmap } from './components/ScorelineHeatmap';
 import { TeamComparisonCards } from './components/TeamComparisonCards';
+import { useTheme } from './hooks/useTheme';
 import type {
   BenchmarksResponse,
   HealthResponse,
@@ -19,6 +20,7 @@ import type {
 } from './types/api';
 
 export default function App() {
+  const { theme, isDark, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<ActiveTab>('predict');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [teams, setTeams] = useState<TeamsResponse | null>(null);
@@ -77,7 +79,6 @@ export default function App() {
         setTeams(teamsRes);
         setBenchmarks(benchRes);
 
-        // Choose a compelling default fixture so visitors immediately see a live forecast
         const activeNames = teamsRes.active_teams.map((t) => t.name);
         const defaultHome = activeNames.includes('Arsenal')
           ? 'Arsenal'
@@ -119,14 +120,20 @@ export default function App() {
   }, [runPrediction]);
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
-      <Navbar activeTab={activeTab} onSelectTab={setActiveTab} health={health} />
+    <div className="min-h-screen bg-canvas text-ink transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
+      <Navbar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        health={health}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {errorMessage && (
           <div
             role="alert"
-            className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800"
+            className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-200"
           >
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{errorMessage}</span>
@@ -135,14 +142,14 @@ export default function App() {
 
         {bootLoading ? (
           <div className="space-y-4" aria-busy="true" aria-label="Loading dashboard">
-            <div className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white" />
+            <div className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white" />
-              <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white" />
+              <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+              <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
             </div>
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
-              <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
+              <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+              <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
             </div>
           </div>
         ) : activeTab === 'predict' ? (
@@ -165,7 +172,7 @@ export default function App() {
                 <TeamComparisonCards data={prediction} />
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <ProbabilityPanel data={prediction} />
+                  <ProbabilityPanel data={prediction} isDark={isDark} />
                   <ScorelineHeatmap data={prediction} />
                 </div>
 
@@ -180,12 +187,12 @@ export default function App() {
             )}
           </div>
         ) : (
-          benchmarks && <BenchmarksView data={benchmarks} />
+          benchmarks && <BenchmarksView data={benchmarks} isDark={isDark} />
         )}
       </main>
 
-      <footer className="mt-8 border-t border-slate-200 bg-white py-4">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-slate-600 sm:px-6">
+      <footer className="mt-8 border-t border-slate-200 bg-white py-4 transition-colors duration-200 dark:border-slate-800 dark:bg-slate-900">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-slate-600 dark:text-slate-400 sm:px-6">
           <span>EPL Match Predictor · Probabilistic Football Analytics Showcase</span>
           <span>
             Read-only statistical forecast · For analytical &amp; educational use only
