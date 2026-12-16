@@ -1,0 +1,755 @@
+openapi: 3.0.3
+info:
+  title: EPL Match Predictor API
+  description: Read-only probabilistic English Premier League (EPL) match forecasting
+    API powered by a calibrated Dixon-Coles + Regularized Logistic Regression + Regularized
+    XGBoost ensemble.
+  version: 2.0.0
+paths:
+  /api/health:
+    get:
+      tags:
+      - System
+      summary: Check service, dataset, and model readiness
+      operationId: get_health_api_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/teams:
+    get:
+      tags:
+      - Teams
+      summary: List canonical active and historical EPL clubs with current Elo and
+        form snapshots
+      operationId: get_teams_api_teams_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamsResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/predict:
+    post:
+      tags:
+      - Forecast
+      summary: Predict calibrated 1X2 probabilities, Dixon-Coles scorelines, and optional
+        EV/Kelly sizing
+      operationId: post_predict_api_predict_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PredictRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/benchmarks:
+    get:
+      tags:
+      - Benchmarks
+      summary: Retrieve walk-forward backtest benchmarks and learned ensemble parameters
+      operationId: get_benchmarks_api_benchmarks_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BenchmarksResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    BenchmarkMetrics:
+      properties:
+        name:
+          type: string
+          title: Name
+        n_matches:
+          type: integer
+          title: N Matches
+        accuracy:
+          type: number
+          title: Accuracy
+        log_loss:
+          type: number
+          title: Log Loss
+        rps:
+          type: number
+          title: Rps
+        brier:
+          type: number
+          title: Brier
+        ece:
+          type: number
+          title: Ece
+        mean_pred_draw_prob:
+          type: number
+          title: Mean Pred Draw Prob
+        actual_draw_rate:
+          type: number
+          title: Actual Draw Rate
+      type: object
+      required:
+      - name
+      - n_matches
+      - accuracy
+      - log_loss
+      - rps
+      - brier
+      - ece
+      - mean_pred_draw_prob
+      - actual_draw_rate
+      title: BenchmarkMetrics
+      description: Walk-forward evaluation metrics for a model or bookmaker benchmark.
+    BenchmarksResponse:
+      properties:
+        trained_at_utc:
+          type: string
+          title: Trained At Utc
+        n_train_matches:
+          type: integer
+          title: N Train Matches
+        seasons_covered:
+          items:
+            type: string
+          type: array
+          title: Seasons Covered
+        latest_match_date:
+          type: string
+          title: Latest Match Date
+        feature_count:
+          type: integer
+          title: Feature Count
+        blend_weights:
+          $ref: '#/components/schemas/BlendWeightsPayload'
+        ensemble:
+          $ref: '#/components/schemas/BenchmarkMetrics'
+        market_benchmarks:
+          items:
+            $ref: '#/components/schemas/BenchmarkMetrics'
+          type: array
+          title: Market Benchmarks
+      type: object
+      required:
+      - trained_at_utc
+      - n_train_matches
+      - seasons_covered
+      - latest_match_date
+      - feature_count
+      - blend_weights
+      - ensemble
+      - market_benchmarks
+      title: BenchmarksResponse
+      description: Walk-forward benchmark comparison and model training metadata.
+    BlendWeightsPayload:
+      properties:
+        dixon_coles:
+          type: number
+          title: Dixon Coles
+        logistic_regression:
+          type: number
+          title: Logistic Regression
+        xgboost:
+          type: number
+          title: Xgboost
+        temperature:
+          type: number
+          title: Temperature
+      type: object
+      required:
+      - dixon_coles
+      - logistic_regression
+      - xgboost
+      - temperature
+      title: BlendWeightsPayload
+    ComponentBreakdown:
+      properties:
+        dixon_coles:
+          $ref: '#/components/schemas/OutcomeProbs'
+        logistic_regression:
+          $ref: '#/components/schemas/OutcomeProbs'
+        xgboost:
+          $ref: '#/components/schemas/OutcomeProbs'
+      type: object
+      required:
+      - dixon_coles
+      - logistic_regression
+      - xgboost
+      title: ComponentBreakdown
+      description: Individual base-model 1X2 probabilities before ensembling.
+    ErrorResponse:
+      properties:
+        detail:
+          type: string
+          title: Detail
+      type: object
+      required:
+      - detail
+      title: ErrorResponse
+      description: Sanitized error response payload.
+    EvAnalysis:
+      properties:
+        ev_threshold:
+          type: number
+          title: Ev Threshold
+        kelly_fraction:
+          type: number
+          title: Kelly Fraction
+        max_stake_cap:
+          type: number
+          title: Max Stake Cap
+        overround:
+          type: number
+          title: Overround
+          description: Bookmaker margin (sum(1/odds) - 1).
+        rows:
+          items:
+            $ref: '#/components/schemas/EvOutcomeRow'
+          type: array
+          title: Rows
+        signal:
+          type: string
+          enum:
+          - VALUE
+          - PASS
+          title: Signal
+        recommended_outcome:
+          title: Recommended Outcome
+          type: string
+          enum:
+          - H
+          - D
+          - A
+          nullable: true
+        recommended_ev:
+          title: Recommended Ev
+          type: number
+          nullable: true
+        recommended_stake:
+          title: Recommended Stake
+          type: number
+          nullable: true
+      type: object
+      required:
+      - ev_threshold
+      - kelly_fraction
+      - max_stake_cap
+      - overround
+      - rows
+      - signal
+      title: EvAnalysis
+      description: Complete EV comparison against user-supplied market odds.
+    EvOutcomeRow:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - H
+          - D
+          - A
+          title: Outcome
+        decimal_odds:
+          type: number
+          title: Decimal Odds
+        model_prob:
+          type: number
+          title: Model Prob
+        market_prob:
+          type: number
+          title: Market Prob
+        edge:
+          type: number
+          title: Edge
+        ev:
+          type: number
+          title: Ev
+        suggested_stake:
+          type: number
+          title: Suggested Stake
+      type: object
+      required:
+      - outcome
+      - decimal_odds
+      - model_prob
+      - market_prob
+      - edge
+      - ev
+      - suggested_stake
+      title: EvOutcomeRow
+      description: Per-outcome Expected Value and fractional Kelly stake calculation.
+    FairOdds:
+      properties:
+        H:
+          type: number
+          title: H
+          minimum: 1.0
+          exclusiveMinimum: true
+        D:
+          type: number
+          title: D
+          minimum: 1.0
+          exclusiveMinimum: true
+        A:
+          type: number
+          title: A
+          minimum: 1.0
+          exclusiveMinimum: true
+      type: object
+      required:
+      - H
+      - D
+      - A
+      title: FairOdds
+      description: Model-implied break-even decimal odds (1 / probability).
+    ForecastPayload:
+      properties:
+        probs:
+          $ref: '#/components/schemas/OutcomeProbs'
+        fair_odds:
+          $ref: '#/components/schemas/FairOdds'
+        components:
+          $ref: '#/components/schemas/ComponentBreakdown'
+        expected_home_goals:
+          type: number
+          minimum: 0.0
+          title: Expected Home Goals
+        expected_away_goals:
+          type: number
+          minimum: 0.0
+          title: Expected Away Goals
+        over_2_5:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Over 2 5
+        btts:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Btts
+        top_scorelines:
+          items:
+            $ref: '#/components/schemas/ScorelineProb'
+          type: array
+          title: Top Scorelines
+        scoreline_matrix:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Scoreline Matrix
+          description: 6x6 matrix of exact scoreline probabilities for home goals
+            [0..5] x away goals [0..5].
+      type: object
+      required:
+      - probs
+      - fair_odds
+      - components
+      - expected_home_goals
+      - expected_away_goals
+      - over_2_5
+      - btts
+      - top_scorelines
+      - scoreline_matrix
+      title: ForecastPayload
+      description: Complete calibrated ensemble + Dixon-Coles match forecast.
+    HealthResponse:
+      properties:
+        status:
+          type: string
+          title: Status
+          default: ok
+          enum:
+          - ok
+        n_matches:
+          type: integer
+          title: N Matches
+          description: Total historical matches loaded in memory.
+        seasons_covered:
+          items:
+            type: string
+          type: array
+          title: Seasons Covered
+          description: 4-digit season codes loaded (e.g., '2627').
+        latest_match_date:
+          type: string
+          title: Latest Match Date
+          description: ISO date of the most recent match in the dataset.
+        trained_at_utc:
+          type: string
+          title: Trained At Utc
+          description: UTC ISO timestamp when the ensemble bundle was trained.
+        active_season:
+          type: string
+          title: Active Season
+          description: Most recent EPL season code.
+        active_team_count:
+          type: integer
+          title: Active Team Count
+          description: Number of clubs in the most recent season.
+      type: object
+      required:
+      - n_matches
+      - seasons_covered
+      - latest_match_date
+      - trained_at_utc
+      - active_season
+      - active_team_count
+      title: HealthResponse
+      description: Service, dataset, and model readiness metadata.
+    MatchupInfo:
+      properties:
+        home_team:
+          type: string
+          title: Home Team
+        away_team:
+          type: string
+          title: Away Team
+        season_id:
+          type: string
+          title: Season Id
+        match_date:
+          type: string
+          title: Match Date
+        days_rest_home:
+          type: number
+          title: Days Rest Home
+        days_rest_away:
+          type: number
+          title: Days Rest Away
+      type: object
+      required:
+      - home_team
+      - away_team
+      - season_id
+      - match_date
+      - days_rest_home
+      - days_rest_away
+      title: MatchupInfo
+    OddsInput:
+      properties:
+        H:
+          type: number
+          maximum: 1000.0
+          title: H
+          description: Decimal odds for Home Win.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 1.37
+        D:
+          type: number
+          maximum: 1000.0
+          title: D
+          description: Decimal odds for Draw.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 5.6
+        A:
+          type: number
+          maximum: 1000.0
+          title: A
+          description: Decimal odds for Away Win.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 7.6
+      additionalProperties: false
+      type: object
+      required:
+      - H
+      - D
+      - A
+      title: OddsInput
+      description: Optional bookmaker decimal odds for Home (H), Draw (D), and Away
+        (A).
+    OutcomeProbs:
+      properties:
+        H:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: H
+          description: Home Win probability.
+        D:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: D
+          description: Draw probability.
+        A:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: A
+          description: Away Win probability.
+      type: object
+      required:
+      - H
+      - D
+      - A
+      title: OutcomeProbs
+      description: Three-way 1X2 outcome probabilities summing to 1.0.
+    PredictRequest:
+      properties:
+        home_team:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Home Team
+          description: Canonical home club name.
+        away_team:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Away Team
+          description: Canonical away club name.
+        match_date:
+          title: Match Date
+          description: Optional ISO fixture date (YYYY-MM-DD). Defaults to current
+            date aligned with dataset.
+          type: string
+          format: date
+          nullable: true
+        odds:
+          description: Optional bookmaker decimal odds for Expected Value (EV) & Kelly
+            stake sizing.
+          allOf:
+          - $ref: '#/components/schemas/OddsInput'
+          nullable: true
+        ev_threshold:
+          type: number
+          maximum: 0.5
+          minimum: 0.0
+          title: Ev Threshold
+          description: Minimum Expected Value threshold to flag a Value Signal (default
+            3%).
+          default: 0.03
+        kelly_fraction:
+          type: number
+          maximum: 0.5
+          title: Kelly Fraction
+          description: Fractional Kelly multiplier for conservative stake sizing (default
+            0.25).
+          default: 0.25
+          minimum: 0.0
+          exclusiveMinimum: true
+      additionalProperties: false
+      type: object
+      required:
+      - home_team
+      - away_team
+      title: PredictRequest
+      description: Input payload for forecasting an upcoming EPL match.
+      example:
+        away_team: Man United
+        ev_threshold: 0.03
+        home_team: Arsenal
+        kelly_fraction: 0.25
+        odds:
+          A: 7.6
+          D: 5.6
+          H: 1.37
+    PredictResponse:
+      properties:
+        matchup:
+          $ref: '#/components/schemas/MatchupInfo'
+        summaries:
+          $ref: '#/components/schemas/TeamSummaryPair'
+        forecast:
+          $ref: '#/components/schemas/ForecastPayload'
+        ev_analysis:
+          allOf:
+          - $ref: '#/components/schemas/EvAnalysis'
+          nullable: true
+      type: object
+      required:
+      - matchup
+      - summaries
+      - forecast
+      title: PredictResponse
+      description: Full response returned by POST /api/predict.
+    ScorelineProb:
+      properties:
+        home_goals:
+          type: integer
+          minimum: 0.0
+          title: Home Goals
+        away_goals:
+          type: integer
+          minimum: 0.0
+          title: Away Goals
+        prob:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Prob
+      type: object
+      required:
+      - home_goals
+      - away_goals
+      - prob
+      title: ScorelineProb
+      description: Exact full-time scoreline probability from Dixon-Coles.
+    TeamSnapshot:
+      properties:
+        name:
+          type: string
+          title: Name
+          description: Canonical club name matching football-data.co.uk.
+        elo:
+          type: number
+          title: Elo
+          description: Current opponent-adjusted Elo rating.
+        points_short:
+          type: number
+          title: Points Short
+          description: Short-term EWMA points per game (~5 games).
+        points_long:
+          type: number
+          title: Points Long
+          description: Long-term EWMA points per game (~20 games).
+        goals_for_short:
+          type: number
+          title: Goals For Short
+          description: Short-term EWMA goals scored per game.
+        goals_ag_short:
+          type: number
+          title: Goals Ag Short
+          description: Short-term EWMA goals conceded per game.
+        sot_for_long:
+          type: number
+          title: Sot For Long
+          description: Long-term EWMA shots on target for per game.
+        sot_ag_long:
+          type: number
+          title: Sot Ag Long
+          description: Long-term EWMA shots on target against per game.
+        games_played_season:
+          type: integer
+          title: Games Played Season
+          description: Matches played in the latest season.
+        is_promoted:
+          type: boolean
+          title: Is Promoted
+          description: True if club was newly promoted in the latest season.
+        is_active:
+          type: boolean
+          title: Is Active
+          description: True if club appears in the active/latest season.
+      type: object
+      required:
+      - name
+      - elo
+      - points_short
+      - points_long
+      - goals_for_short
+      - goals_ag_short
+      - sot_for_long
+      - sot_ag_long
+      - games_played_season
+      - is_promoted
+      - is_active
+      title: TeamSnapshot
+      description: Current pre-match strength and form snapshot for a single club.
+    TeamSummaryPair:
+      properties:
+        home:
+          $ref: '#/components/schemas/TeamSnapshot'
+        away:
+          $ref: '#/components/schemas/TeamSnapshot'
+      type: object
+      required:
+      - home
+      - away
+      title: TeamSummaryPair
+    TeamsResponse:
+      properties:
+        active_season:
+          type: string
+          title: Active Season
+          description: Latest season code.
+        active_teams:
+          items:
+            $ref: '#/components/schemas/TeamSnapshot'
+          type: array
+          title: Active Teams
+          description: Clubs competing in the latest season.
+        historical_teams:
+          items:
+            $ref: '#/components/schemas/TeamSnapshot'
+          type: array
+          title: Historical Teams
+          description: Other historical clubs present in the multi-season dataset.
+      type: object
+      required:
+      - active_season
+      - active_teams
+      - historical_teams
+      title: TeamsResponse
+      description: Canonical clubs available for match prediction.
+servers:
+- url: http://127.0.0.1:8000
+  description: Local FastAPI server
