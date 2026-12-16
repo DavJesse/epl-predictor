@@ -1,0 +1,215 @@
+"""API parity, OpenAPI schema drift, and security verification tests for src/web."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+
+from fastapi.testclient import TestClient
+import pandas as pd
+import yaml
+
+from src.config import ENSEMBLE_BUNDLE_PATH, PROJECT_ROOT, RAW_DATA_PATH
+from src.data.loader import load_raw_data
+from src.features.build_features import extract_upcoming_match_features
+from src.models.train_ensemble import CalibratedEnsemble
+from src.predict import compute_ev_report
+from src.web.app import create_app
+from src.web.security import SlidingWindowRateLimiter, parse_allowed_hosts, parse_allowed_origins
+from src.web.service import PredictorService
+
+
+class TestReadOnlyWebAPI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.service = PredictorService(
+            bundle_path=ENSEMBLE_BUNDLE_PATH,
+            raw_path=RAW_DATA_PATH,
+        )
+        cls.app = create_app(
+            service=cls.service,
+            rate_limiter=SlidingWindowRateLimiter(predict_limit=500, read_limit=500),
+            frontend_dist_dir="__nonexistent__",
+        )
+        cls.client = TestClient(cls.app, base_url="http://localhost")
+
+    def test_health_teams_and_benchmarks_endpoints(self) -> None:
+        r_health = self.client.get("/api/health")
+        self.assertEqual(r_health.status_code, 200)
+        h = r_health.json()
+        self.assertEqual(h["status"], "ok")
+        self.assertGreater(h["n_matches"], 1000)
+        self.assertGreaterEqual(h["active_team_count"], 20)
+
+        r_teams = self.client.get("/api/teams")
+        self.assertEqual(r_teams.status_code, 200)
+        t = r_teams.json()
+        self.assertGreaterEqual(len(t["active_teams"]), 20)
+        active_names = {row["name"] for row in t["active_teams"]}
+        self.assertIn("Arsenal", active_names)
+
+        r_bench = self.client.get("/api/benchmarks")
+        self.assertEqual(r_bench.status_code, 200)
+        b = r_bench.json()
+        self.assertEqual(b["ensemble"]["name"], "Calibrated Ensemble")
+        self.assertGreater(b["feature_count"], 20)
+        self.assertGreaterEqual(len(b["market_benchmarks"]), 1)
+
+    def test_predict_cli_parity_and_ev_math(self) -> None:
+        payload = {
+            "home_team": "Arsenal",
+            "away_team": "Man United",
+            "match_date": "2026-12-19",
+            "odds": {"H": 1.37, "D": 5.60, "A": 7.60},
+            "ev_threshold": 0.03,
+            "kelly_fraction": 0.25,
+        }
+        resp = self.client.post("/api/predict", json=payload)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+
+        # Compare directly against CLI pipeline functions
+        hist_df = load_raw_data(RAW_DATA_PATH)
+        ens = CalibratedEnsemble.load(ENSEMBLE_BUNDLE_PATH)
+        feat_row, _ = extract_upcoming_match_features(
+            history_df=hist_df,
+            home_team="Arsenal",
+            away_team="Man United",
+            match_date=pd.Timestamp("2026-12-19"),
+            season_id="2627",
+        )
+        cli_forecast = ens.predict_fixture(feat_row, "Arsenal", "Man United")
+        cli_ev = compute_ev_report(cli_forecast["probs"], {"H": 1.37, "D": 5.60, "A": 7.60})
+
+        for k in ("H", "D", "A"):
+            self.assertAlmostEqual(body["forecast"]["probs"][k], cli_forecast["probs"][k], places=6)
+        self.assertAlmostEqual(
+            body["forecast"]["expected_home_goals"], cli_forecast["expected_home_goals"], places=4
+        )
+        self.assertAlmostEqual(
+            body["forecast"]["expected_away_goals"], cli_forecast["expected_away_goals"], places=4
+        )
+        self.assertAlmostEqual(body["forecast"]["over_2_5"], cli_forecast["over_2_5"], places=5)
+        self.assertAlmostEqual(body["forecast"]["btts"], cli_forecast["btts"], places=5)
+
+        # 6x6 scoreline matrix
+        mat = body["forecast"]["scoreline_matrix"]
+        self.assertEqual(len(mat), 6)
+        self.assertTrue(all(len(row) == 6 for row in mat))
+
+        # EV parity
+        api_ev_by_out = {r["outcome"]: r for r in body["ev_analysis"]["rows"]}
+        for cli_row in cli_ev:
+            out = cli_row["outcome"]
+            self.assertAlmostEqual(api_ev_by_out[out]["ev"], cli_row["ev"], places=5)
+            self.assertAlmostEqual(
+                api_ev_by_out[out]["suggested_stake"], cli_row["quarter_kelly_stake"], places=5
+            )
+
+    def test_openapi_api_yml_matches_live_schema(self) -> None:
+        api_yml_path = os.path.join(PROJECT_ROOT, "api.yml")
+        self.assertTrue(os.path.exists(api_yml_path), "api.yml must exist at repository root.")
+        with open(api_yml_path, "r", encoding="utf-8") as f:
+            disk_schema = yaml.safe_load(f)
+        live_schema = self.app.openapi()
+        self.assertEqual(disk_schema, live_schema)
+
+    def test_input_validation_and_injection_fuzzing(self) -> None:
+        bad_payloads = [
+            {"home_team": "Arsenal", "away_team": "Arsenal"},
+            {"home_team": "<script>alert(1)</script>", "away_team": "Chelsea"},
+            {"home_team": "../../etc/passwd", "away_team": "Chelsea"},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "unexpected_field": 123},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "odds": {"H": 1.0, "D": 3.5, "A": 4.0}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "odds": {"H": -2.0, "D": 3.5, "A": 4.0}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "match_date": "not-a-date"},
+        ]
+        for payload in bad_payloads:
+            r = self.client.post("/api/predict", json=payload)
+            self.assertEqual(r.status_code, 422, f"Expected 422 for payload {payload}, got {r.status_code}")
+
+    def test_security_headers_method_allowlist_cors_and_trusted_host(self) -> None:
+        r = self.client.get("/api/health")
+        self.assertEqual(r.status_code, 200)
+        csp = r.headers.get("content-security-policy", "")
+        self.assertIn("default-src 'self'", csp)
+        self.assertIn("script-src 'self'", csp)
+        self.assertIn("style-src-elem 'self'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertNotIn("unsafe-eval", csp)
+        # Ensure script-src never permits unsafe-inline
+        script_directive = next(
+            (part.strip() for part in csp.split(";") if part.strip().startswith("script-src")), ""
+        )
+        self.assertNotIn("unsafe-inline", script_directive)
+        self.assertEqual(r.headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(r.headers.get("x-frame-options"), "DENY")
+        self.assertEqual(r.headers.get("referrer-policy"), "no-referrer")
+        self.assertIn("camera=()", r.headers.get("permissions-policy", ""))
+        self.assertEqual(r.headers.get("cache-control"), "no-store")
+
+        # Disallowed methods return 405
+        self.assertEqual(self.client.delete("/api/predict").status_code, 405)
+        self.assertEqual(self.client.put("/api/health").status_code, 405)
+
+        # Disallowed CORS origin is not echoed and never wildcard
+        r_bad_origin = self.client.get("/api/health", headers={"Origin": "https://evil.example"})
+        self.assertIsNone(r_bad_origin.headers.get("access-control-allow-origin"))
+
+        # Allowed CORS origin is echoed explicitly
+        r_ok_origin = self.client.get("/api/health", headers={"Origin": "http://127.0.0.1:5173"})
+        self.assertEqual(r_ok_origin.headers.get("access-control-allow-origin"), "http://127.0.0.1:5173")
+
+        # Wildcard '*' is stripped from env parsers
+        self.assertNotIn("*", parse_allowed_origins("*, https://demo.example"))
+        self.assertNotIn("*", parse_allowed_hosts("*, demo.example"))
+
+        # Untrusted Host header rejected with 400
+        evil_client = TestClient(self.app, base_url="http://evil.example")
+        self.assertEqual(evil_client.get("/api/health").status_code, 400)
+
+    def test_rate_limiter_enforces_429(self) -> None:
+        tight_app = create_app(
+            service=self.service,
+            rate_limiter=SlidingWindowRateLimiter(predict_limit=2, read_limit=10, window_seconds=60),
+            frontend_dist_dir="__nonexistent__",
+        )
+        client = TestClient(tight_app, base_url="http://localhost")
+        req = {"home_team": "Arsenal", "away_team": "Chelsea"}
+        self.assertEqual(client.post("/api/predict", json=req).status_code, 200)
+        self.assertEqual(client.post("/api/predict", json=req).status_code, 200)
+        third = client.post("/api/predict", json=req)
+        self.assertEqual(third.status_code, 429)
+        self.assertIn("retry-after", third.headers)
+
+    def test_spa_static_serving_blocks_path_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dist_dir = os.path.join(tmpdir, "dist")
+            os.makedirs(dist_dir, exist_ok=True)
+            with open(os.path.join(dist_dir, "index.html"), "w", encoding="utf-8") as f:
+                f.write("<html><body>SPA OK</body></html>")
+            with open(os.path.join(tmpdir, "secret.txt"), "w", encoding="utf-8") as f:
+                f.write("TOP_SECRET")
+
+            spa_app = create_app(
+                service=self.service,
+                rate_limiter=SlidingWindowRateLimiter(predict_limit=100, read_limit=100),
+                frontend_dist_dir=dist_dir,
+            )
+            client = TestClient(spa_app, base_url="http://localhost")
+
+            # Root serves SPA index.html
+            r_root = client.get("/")
+            self.assertEqual(r_root.status_code, 200)
+            self.assertIn("SPA OK", r_root.text)
+
+            # Traversal attempts must never expose files outside dist_dir
+            for bad_path in ("/../secret.txt", "/%2e%2e/secret.txt"):
+                r_bad = client.get(bad_path)
+                self.assertNotIn("TOP_SECRET", r_bad.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
