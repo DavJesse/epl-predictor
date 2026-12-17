@@ -8,6 +8,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+RiskTier = Literal["LOW", "MODERATE", "HIGH"]
+MarketKey = Literal["match_result_1x2", "over_under_2_5", "btts"]
+AnyOutcome = Literal["H", "D", "A", "over", "under", "yes", "no"]
+
 
 def _ensure_finite(value: float) -> float:
     if not math.isfinite(value):
@@ -68,8 +72,36 @@ class OddsInput(BaseModel):
         return _ensure_finite(v)
 
 
+class OverUnderOddsInput(BaseModel):
+    """Optional two-sided bookmaker decimal odds for Over / Under 2.5 Goals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    over: float = Field(..., gt=1.01, le=1000.0, description="Decimal odds for Over 2.5 Goals.", examples=[1.72])
+    under: float = Field(..., gt=1.01, le=1000.0, description="Decimal odds for Under 2.5 Goals.", examples=[2.15])
+
+    @field_validator("over", "under")
+    @classmethod
+    def validate_finite_odds(cls, v: float) -> float:
+        return _ensure_finite(v)
+
+
+class BttsOddsInput(BaseModel):
+    """Optional two-sided bookmaker decimal odds for Both Teams To Score (BTTS)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    yes: float = Field(..., gt=1.01, le=1000.0, description="Decimal odds for BTTS Yes.", examples=[2.05])
+    no: float = Field(..., gt=1.01, le=1000.0, description="Decimal odds for BTTS No.", examples=[1.78])
+
+    @field_validator("yes", "no")
+    @classmethod
+    def validate_finite_odds(cls, v: float) -> float:
+        return _ensure_finite(v)
+
+
 class PredictRequest(BaseModel):
-    """Input payload for forecasting an upcoming EPL match."""
+    """Input payload for forecasting an upcoming EPL match across 1X2, O/U 2.5, and BTTS."""
 
     model_config = ConfigDict(
         extra="forbid",
@@ -79,6 +111,8 @@ class PredictRequest(BaseModel):
                     "home_team": "Arsenal",
                     "away_team": "Man United",
                     "odds": {"H": 1.37, "D": 5.60, "A": 7.60},
+                    "over_under_2_5_odds": {"over": 1.72, "under": 2.15},
+                    "btts_odds": {"yes": 2.05, "no": 1.78},
                     "ev_threshold": 0.03,
                     "kelly_fraction": 0.25,
                 }
@@ -94,7 +128,15 @@ class PredictRequest(BaseModel):
     )
     odds: OddsInput | None = Field(
         default=None,
-        description="Optional bookmaker decimal odds for Expected Value (EV) & Kelly stake sizing.",
+        description="Optional 3-way bookmaker decimal odds (H, D, A) for Match Result EV & Kelly sizing.",
+    )
+    over_under_2_5_odds: OverUnderOddsInput | None = Field(
+        default=None,
+        description="Optional 2-way bookmaker decimal odds (over, under) for Over/Under 2.5 Goals EV & risk sizing.",
+    )
+    btts_odds: BttsOddsInput | None = Field(
+        default=None,
+        description="Optional 2-way bookmaker decimal odds (yes, no) for Both Teams To Score EV & risk sizing.",
     )
     ev_threshold: float = Field(
         default=0.03,
@@ -141,6 +183,40 @@ class FairOdds(BaseModel):
     A: float = Field(..., gt=1.0)
 
 
+class OverUnderProbs(BaseModel):
+    over: float = Field(..., ge=0.0, le=1.0)
+    under: float = Field(..., ge=0.0, le=1.0)
+
+
+class OverUnderFairOdds(BaseModel):
+    over: float = Field(..., gt=1.0)
+    under: float = Field(..., gt=1.0)
+
+
+class OverUnderMarketForecast(BaseModel):
+    """Dixon-Coles Over/Under 2.5 Goals probabilities and break-even fair odds."""
+
+    probs: OverUnderProbs
+    fair_odds: OverUnderFairOdds
+
+
+class BttsProbs(BaseModel):
+    yes: float = Field(..., ge=0.0, le=1.0)
+    no: float = Field(..., ge=0.0, le=1.0)
+
+
+class BttsFairOdds(BaseModel):
+    yes: float = Field(..., gt=1.0)
+    no: float = Field(..., gt=1.0)
+
+
+class BttsMarketForecast(BaseModel):
+    """Dixon-Coles Both Teams To Score (BTTS) probabilities and break-even fair odds."""
+
+    probs: BttsProbs
+    fair_odds: BttsFairOdds
+
+
 class ComponentBreakdown(BaseModel):
     """Individual base-model 1X2 probabilities before ensembling."""
 
@@ -181,6 +257,8 @@ class ForecastPayload(BaseModel):
     expected_away_goals: float = Field(..., ge=0.0)
     over_2_5: float = Field(..., ge=0.0, le=1.0)
     btts: float = Field(..., ge=0.0, le=1.0)
+    over_under_2_5: OverUnderMarketForecast
+    btts_market: BttsMarketForecast
     top_scorelines: list[ScorelineProb]
     scoreline_matrix: list[list[float]] = Field(
         ...,
@@ -189,7 +267,7 @@ class ForecastPayload(BaseModel):
 
 
 class EvOutcomeRow(BaseModel):
-    """Per-outcome Expected Value and fractional Kelly stake calculation."""
+    """Per-outcome 1X2 Expected Value, risk metrics, and fractional Kelly stake."""
 
     outcome: Literal["H", "D", "A"]
     decimal_odds: float
@@ -198,10 +276,14 @@ class EvOutcomeRow(BaseModel):
     edge: float
     ev: float
     suggested_stake: float
+    adjusted_stake: float
+    loss_prob: float
+    return_std_dev: float
+    risk_tier: RiskTier
 
 
 class EvAnalysis(BaseModel):
-    """Complete EV comparison against user-supplied market odds."""
+    """Backward-compatible 1X2 EV comparison against user-supplied market odds."""
 
     ev_threshold: float
     kelly_fraction: float
@@ -212,6 +294,55 @@ class EvAnalysis(BaseModel):
     recommended_outcome: Literal["H", "D", "A"] | None = None
     recommended_ev: float | None = None
     recommended_stake: float | None = None
+    recommended_adjusted_stake: float | None = None
+
+
+class MarketEvRow(BaseModel):
+    """Generalized per-option EV, risk, and stake row across 1X2, O/U 2.5, and BTTS."""
+
+    outcome: AnyOutcome
+    decimal_odds: float
+    model_prob: float
+    market_prob: float
+    edge: float
+    ev: float
+    suggested_stake: float
+    adjusted_stake: float
+    loss_prob: float = Field(..., ge=0.0, le=1.0, description="Probability that a stake on this option loses.")
+    return_std_dev: float = Field(..., ge=0.0, description="1-unit stake return standard deviation.")
+    risk_tier: RiskTier = Field(..., description="Volatility tier: LOW (>=55%), MODERATE (35-55%), HIGH (<35%).")
+
+
+class MarketEvAnalysis(BaseModel):
+    """Complete EV and risk breakdown for a single market (1X2, Over/Under 2.5, or BTTS)."""
+
+    market: MarketKey
+    ev_threshold: float
+    kelly_fraction: float
+    max_stake_cap: float
+    overround: float = Field(..., description="Bookmaker margin (sum(1/odds) - 1).")
+    rows: list[MarketEvRow]
+    signal: Literal["VALUE", "PASS"]
+    recommended_outcome: AnyOutcome | None = None
+    recommended_ev: float | None = None
+    recommended_stake: float | None = None
+    recommended_adjusted_stake: float | None = None
+
+
+class MarketEvBundle(BaseModel):
+    """Multi-market EV & risk container with 5% combined same-match exposure capping."""
+
+    match_result_1x2: MarketEvAnalysis | None = None
+    over_under_2_5: MarketEvAnalysis | None = None
+    btts: MarketEvAnalysis | None = None
+    total_match_stake_cap: float = Field(..., description="Maximum combined bankroll stake allowed on one fixture.")
+    combined_raw_stake: float = Field(..., description="Sum of recommended stakes before single-match capping.")
+    combined_capped_stake: float = Field(..., description="Sum of adjusted stakes after single-match capping.")
+    recommended_markets: list[MarketKey] = Field(..., description="Markets clearing ev_threshold.")
+    correlation_notice: str | None = Field(
+        default=None,
+        description="Advisory notice emitted when >=2 correlated markets on the same match show positive EV.",
+    )
 
 
 class PredictResponse(BaseModel):
@@ -221,10 +352,11 @@ class PredictResponse(BaseModel):
     summaries: TeamSummaryPair
     forecast: ForecastPayload
     ev_analysis: EvAnalysis | None = None
+    market_ev: MarketEvBundle | None = None
 
 
 class BenchmarkMetrics(BaseModel):
-    """Walk-forward evaluation metrics for a model or bookmaker benchmark."""
+    """Walk-forward evaluation metrics for a 3-way 1X2 model or bookmaker benchmark."""
 
     name: str
     n_matches: int
@@ -235,6 +367,33 @@ class BenchmarkMetrics(BaseModel):
     ece: float
     mean_pred_draw_prob: float
     actual_draw_rate: float
+
+
+class BinaryBenchmarkMetrics(BaseModel):
+    """Walk-forward binary calibration metrics for Over/Under 2.5 or BTTS."""
+
+    name: str
+    n_matches: int
+    accuracy: float
+    log_loss: float
+    brier: float
+    ece: float
+    mean_pred_prob: float
+    actual_rate: float
+
+
+class OverUnderBenchmarks(BaseModel):
+    dixon_coles: BinaryBenchmarkMetrics
+    market_benchmarks: list[BinaryBenchmarkMetrics]
+
+
+class BttsBenchmarks(BaseModel):
+    dixon_coles: BinaryBenchmarkMetrics
+
+
+class GoalMarketBenchmarks(BaseModel):
+    over_under_2_5: OverUnderBenchmarks
+    btts: BttsBenchmarks
 
 
 class BlendWeightsPayload(BaseModel):
@@ -255,6 +414,7 @@ class BenchmarksResponse(BaseModel):
     blend_weights: BlendWeightsPayload
     ensemble: BenchmarkMetrics
     market_benchmarks: list[BenchmarkMetrics]
+    goal_market_benchmarks: GoalMarketBenchmarks | None = None
 
 
 class ErrorResponse(BaseModel):
