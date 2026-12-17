@@ -9,8 +9,21 @@ interface ScorelineHeatmapProps {
 
 export function ScorelineHeatmap({ data }: ScorelineHeatmapProps) {
   const { home_team, away_team } = data.matchup;
-  const { expected_home_goals, expected_away_goals, over_2_5, btts, top_scorelines, scoreline_matrix } =
-    data.forecast;
+  const {
+    expected_home_goals,
+    expected_away_goals,
+    over_2_5,
+    btts,
+    over_under_2_5,
+    btts_market,
+    top_scorelines,
+    scoreline_matrix,
+  } = data.forecast;
+
+  const fairOver = over_under_2_5?.fair_odds?.over ?? 1 / Math.max(over_2_5, 1e-6);
+  const fairUnder = over_under_2_5?.fair_odds?.under ?? 1 / Math.max(1 - over_2_5, 1e-6);
+  const fairBttsYes = btts_market?.fair_odds?.yes ?? 1 / Math.max(btts, 1e-6);
+  const fairBttsNo = btts_market?.fair_odds?.no ?? 1 / Math.max(1 - btts, 1e-6);
 
   const [hovered, setHovered] = useState<{ h: number; a: number; prob: number } | null>(null);
 
@@ -81,6 +94,9 @@ export function ScorelineHeatmap({ data }: ScorelineHeatmapProps) {
           <div className="text-[11px] text-slate-600 dark:text-slate-400">
             Under 2.5: {((1 - over_2_5) * 100).toFixed(1)}%
           </div>
+          <div className="mt-0.5 font-mono text-[11px] text-slate-600 tabular-nums dark:text-slate-400">
+            Fair: {fairOver.toFixed(2)} / {fairUnder.toFixed(2)}
+          </div>
         </div>
 
         <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/80">
@@ -91,7 +107,10 @@ export function ScorelineHeatmap({ data }: ScorelineHeatmapProps) {
             {(btts * 100).toFixed(1)}%
           </div>
           <div className="text-[11px] text-slate-600 dark:text-slate-400">
-            Clean sheet (either): {((1 - btts) * 100).toFixed(1)}%
+            BTTS No: {((1 - btts) * 100).toFixed(1)}%
+          </div>
+          <div className="mt-0.5 font-mono text-[11px] text-slate-600 tabular-nums dark:text-slate-400">
+            Fair: {fairBttsYes.toFixed(2)} / {fairBttsNo.toFixed(2)}
           </div>
         </div>
       </div>
