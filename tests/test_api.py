@@ -15,7 +15,7 @@ from src.config import ENSEMBLE_BUNDLE_PATH, PROJECT_ROOT, RAW_DATA_PATH
 from src.data.loader import load_raw_data
 from src.features.build_features import extract_upcoming_match_features
 from src.models.train_ensemble import CalibratedEnsemble
-from src.predict import compute_ev_report
+from src.predict import build_multi_market_ev_bundle, compute_ev_report
 from src.web.app import create_app
 from src.web.security import SlidingWindowRateLimiter, parse_allowed_hosts, parse_allowed_origins
 from src.web.service import PredictorService
@@ -56,6 +56,15 @@ class TestReadOnlyWebAPI(unittest.TestCase):
         self.assertEqual(b["ensemble"]["name"], "Calibrated Ensemble")
         self.assertGreater(b["feature_count"], 20)
         self.assertGreaterEqual(len(b["market_benchmarks"]), 1)
+        self.assertIsNotNone(b["goal_market_benchmarks"])
+        self.assertEqual(
+            b["goal_market_benchmarks"]["over_under_2_5"]["dixon_coles"]["name"],
+            "Dixon-Coles Over/Under 2.5",
+        )
+        self.assertEqual(
+            b["goal_market_benchmarks"]["btts"]["dixon_coles"]["name"],
+            "Dixon-Coles BTTS",
+        )
 
     def test_predict_cli_parity_and_ev_math(self) -> None:
         payload = {
@@ -107,6 +116,59 @@ class TestReadOnlyWebAPI(unittest.TestCase):
             self.assertAlmostEqual(
                 api_ev_by_out[out]["suggested_stake"], cli_row["quarter_kelly_stake"], places=5
             )
+            self.assertAlmostEqual(
+                api_ev_by_out[out]["return_std_dev"], cli_row["return_std_dev"], places=5
+            )
+            self.assertEqual(api_ev_by_out[out]["risk_tier"], cli_row["risk_tier"])
+
+        # Backward compatibility: legacy 1X2-only request populates market_ev.match_result_1x2 only
+        self.assertIsNotNone(body["market_ev"]["match_result_1x2"])
+        self.assertIsNone(body["market_ev"]["over_under_2_5"])
+        self.assertIsNone(body["market_ev"]["btts"])
+
+    def test_multi_market_predict_btts_and_over_under_parity_and_cap(self) -> None:
+        payload = {
+            "home_team": "Arsenal",
+            "away_team": "Man United",
+            "match_date": "2026-12-19",
+            "odds": {"H": 1.37, "D": 5.60, "A": 7.60},
+            "over_under_2_5_odds": {"over": 2.20, "under": 1.75},
+            "btts_odds": {"yes": 2.40, "no": 1.65},
+            "ev_threshold": 0.03,
+            "kelly_fraction": 0.25,
+        }
+        resp = self.client.post("/api/predict", json=payload)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+
+        # Verify forecast exposes fair odds for Over/Under 2.5 and BTTS
+        ou_fc = body["forecast"]["over_under_2_5"]
+        btts_fc = body["forecast"]["btts_market"]
+        self.assertAlmostEqual(ou_fc["probs"]["over"] + ou_fc["probs"]["under"], 1.0, places=5)
+        self.assertAlmostEqual(btts_fc["probs"]["yes"] + btts_fc["probs"]["no"], 1.0, places=5)
+        self.assertAlmostEqual(ou_fc["fair_odds"]["over"], 1.0 / ou_fc["probs"]["over"], places=3)
+        self.assertAlmostEqual(btts_fc["fair_odds"]["yes"], 1.0 / btts_fc["probs"]["yes"], places=3)
+
+        # Verify exact parity with build_multi_market_ev_bundle
+        expected = build_multi_market_ev_bundle(
+            market_inputs={
+                "match_result_1x2": (body["forecast"]["probs"], payload["odds"]),
+                "over_under_2_5": (ou_fc["probs"], payload["over_under_2_5_odds"]),
+                "btts": (btts_fc["probs"], payload["btts_odds"]),
+            },
+            ev_threshold=0.03,
+            kelly_fraction=0.25,
+            max_stake=0.05,
+            total_match_stake_cap=0.05,
+        )
+        mev = body["market_ev"]
+        self.assertLessEqual(mev["combined_capped_stake"], 0.05 + 1e-6)
+        self.assertAlmostEqual(mev["combined_capped_stake"], expected["combined_capped_stake"], places=5)
+        self.assertEqual(mev["recommended_markets"], expected["recommended_markets"])
+        self.assertIsNotNone(mev["over_under_2_5"])
+        self.assertIsNotNone(mev["btts"])
+        if len(mev["recommended_markets"]) >= 2:
+            self.assertIsNotNone(mev["correlation_notice"])
 
     def test_openapi_api_yml_matches_live_schema(self) -> None:
         api_yml_path = os.path.join(PROJECT_ROOT, "docs", "api.yml")
@@ -125,6 +187,11 @@ class TestReadOnlyWebAPI(unittest.TestCase):
             {"home_team": "Arsenal", "away_team": "Chelsea", "unexpected_field": 123},
             {"home_team": "Arsenal", "away_team": "Chelsea", "odds": {"H": 1.0, "D": 3.5, "A": 4.0}},
             {"home_team": "Arsenal", "away_team": "Chelsea", "odds": {"H": -2.0, "D": 3.5, "A": 4.0}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "over_under_2_5_odds": {"over": 1.80}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "over_under_2_5_odds": {"over": 1.01, "under": 2.0}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "btts_odds": {"yes": 2.00}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "btts_odds": {"yes": 2.00, "no": 1001.0}},
+            {"home_team": "Arsenal", "away_team": "Chelsea", "btts_odds": {"yes": 2.00, "no": 1.80, "extra": 1.5}},
             {"home_team": "Arsenal", "away_team": "Chelsea", "match_date": "not-a-date"},
         ]
         for payload in bad_payloads:
