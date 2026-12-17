@@ -176,9 +176,9 @@ export default function App() {
                   <ScorelineHeatmap data={prediction} />
                 </div>
 
-                {prediction.ev_analysis && (
+                {prediction.market_ev && (
                   <EvAnalysisPanel
-                    ev={prediction.ev_analysis}
+                    bundle={prediction.market_ev}
                     homeTeam={prediction.matchup.home_team}
                     awayTeam={prediction.matchup.away_team}
                   />
