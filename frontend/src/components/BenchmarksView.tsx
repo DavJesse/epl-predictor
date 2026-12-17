@@ -155,6 +155,72 @@ export function BenchmarksView({ data, isDark }: BenchmarksViewProps) {
         </div>
       </section>
 
+      {/* Goal-Market Calibration Table (Over/Under 2.5 & BTTS) */}
+      {data.goal_market_benchmarks && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-colors duration-200 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+          <div className="mb-3">
+            <h2 className="font-mono text-sm font-semibold uppercase tracking-wider text-heading dark:text-blue-300">
+              Walk-Forward Goal-Market Calibration (Over/Under 2.5 &amp; BTTS)
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Binary probabilistic evaluation of Dixon-Coles goal markets against de-vigged
+              Over/Under 2.5 bookmaker odds across the same walk-forward holdout window.
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                  <th className="py-2 pr-3">Goal Market / Benchmark</th>
+                  <th className="px-2 py-2 text-right">Matches</th>
+                  <th className="px-2 py-2 text-right">Accuracy ↑</th>
+                  <th className="px-2 py-2 text-right">Log-Loss ↓</th>
+                  <th className="px-2 py-2 text-right">Brier ↓</th>
+                  <th className="px-2 py-2 text-right">ECE ↓</th>
+                  <th className="px-2 py-2 text-right">Pred %</th>
+                  <th className="py-2 pl-2 text-right">Actual %</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono text-xs tabular-nums dark:divide-slate-800">
+                {[
+                  data.goal_market_benchmarks.over_under_2_5.dixon_coles,
+                  ...data.goal_market_benchmarks.over_under_2_5.market_benchmarks,
+                  data.goal_market_benchmarks.btts.dixon_coles,
+                ].map((row) => {
+                  const isModel = row.name.startsWith('Dixon-Coles');
+                  return (
+                    <tr
+                      key={row.name}
+                      className={
+                        isModel
+                          ? 'bg-blue-50/70 font-semibold text-heading dark:bg-blue-950/50 dark:text-blue-200'
+                          : 'text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60'
+                      }
+                    >
+                      <td className="py-2.5 pr-3 font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {row.name}
+                      </td>
+                      <td className="px-2 py-2.5 text-right">{row.n_matches}</td>
+                      <td className="px-2 py-2.5 text-right">{(row.accuracy * 100).toFixed(2)}%</td>
+                      <td className="px-2 py-2.5 text-right">{row.log_loss.toFixed(4)}</td>
+                      <td className="px-2 py-2.5 text-right">{row.brier.toFixed(4)}</td>
+                      <td className="px-2 py-2.5 text-right">{row.ece.toFixed(4)}</td>
+                      <td className="px-2 py-2.5 text-right">
+                        {(row.mean_pred_prob * 100).toFixed(1)}%
+                      </td>
+                      <td className="py-2.5 pl-2 text-right">
+                        {(row.actual_rate * 100).toFixed(1)}%
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Log-Loss Comparison Chart */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-colors duration-200 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
         <h3 className="mb-2 font-mono text-sm font-semibold uppercase tracking-wider text-heading dark:text-blue-300">

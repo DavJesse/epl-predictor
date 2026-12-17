@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("features", help="Build leak-free Elo, EWMA, venue-split, and context features.")
 
     # backtest
-    p_bt = sub.add_parser("backtest", help="Run strictly chronological walk-forward backtest vs Pinnacle odds.")
+    p_bt = sub.add_parser("backtest", help="Run strictly chronological walk-forward backtest vs market odds.")
     p_bt.add_argument("--min-train-seasons", type=int, default=2, help="Minimum seasons before first eval fold.")
     p_bt.add_argument("--max-eval-seasons", type=int, default=4, help="Maximum recent seasons to evaluate.")
 
@@ -41,6 +41,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pred.add_argument("--odds-home", type=float, default=None, help="Bookmaker decimal odds for Home Win.")
     p_pred.add_argument("--odds-draw", type=float, default=None, help="Bookmaker decimal odds for Draw.")
     p_pred.add_argument("--odds-away", type=float, default=None, help="Bookmaker decimal odds for Away Win.")
+    p_pred.add_argument("--odds-over", type=float, default=None, help="Bookmaker decimal odds for Over 2.5 Goals.")
+    p_pred.add_argument("--odds-under", type=float, default=None, help="Bookmaker decimal odds for Under 2.5 Goals.")
+    p_pred.add_argument("--odds-btts-yes", type=float, default=None, help="Bookmaker decimal odds for BTTS Yes.")
+    p_pred.add_argument("--odds-btts-no", type=float, default=None, help="Bookmaker decimal odds for BTTS No.")
     p_pred.add_argument("--date", type=str, default=None, help="Optional match date (YYYY-MM-DD).")
     p_pred.add_argument("--offline", action="store_true", help="Use cached local history only without web fetch.")
 
@@ -77,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
                 odds_home=args.odds_home,
                 odds_draw=args.odds_draw,
                 odds_away=args.odds_away,
+                odds_over=args.odds_over,
+                odds_under=args.odds_under,
+                odds_btts_yes=args.odds_btts_yes,
+                odds_btts_no=args.odds_btts_no,
                 offline=args.offline,
                 match_date=args.date,
             )

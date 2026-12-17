@@ -278,3 +278,87 @@ def format_metrics_table(rows: list[tuple[str, dict[str, float]]]) -> str:
             f"{m['ece']:>7.4f} {m['mean_pred_draw_prob']:>6.1%}"
         )
     return "\n".join(lines)
+
+
+def evaluate_binary_predictions(
+    y_true_bin: np.ndarray,
+    p_pos: np.ndarray,
+    n_bins: int = 10,
+) -> dict[str, float]:
+    """Compute binary probabilistic evaluation metrics (Accuracy, Log-Loss, Brier, ECE)."""
+    y = np.asarray(y_true_bin, dtype=int)
+    p = np.clip(np.asarray(p_pos, dtype=float), 1e-12, 1.0 - 1e-12)
+    preds = (p >= 0.5).astype(int)
+
+    brier = float(np.mean((p - y) ** 2))
+    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    for i in range(n_bins):
+        lo, hi = bin_edges[i], bin_edges[i + 1]
+        mask = (p >= lo) & (p <= hi) if i == n_bins - 1 else (p >= lo) & (p < hi)
+        if np.any(mask):
+            ece += float(np.mean(mask)) * abs(float(np.mean(p[mask])) - float(np.mean(y[mask])))
+
+    return {
+        "n_matches": int(len(y)),
+        "accuracy": float(accuracy_score(y, preds)),
+        "log_loss": float(log_loss(y, p, labels=[0, 1])),
+        "brier": brier,
+        "ece": float(ece),
+        "mean_pred_prob": float(np.mean(p)),
+        "actual_rate": float(np.mean(y)),
+    }
+
+
+def devig_binary_odds(
+    df: pd.DataFrame,
+    cols: tuple[str, str],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Convert 2-way decimal odds (pos_col, neg_col) to de-vigged positive-outcome probabilities."""
+    if not all(c in df.columns for c in cols):
+        return np.empty(0, dtype=float), np.zeros(len(df), dtype=bool)
+
+    odds = df[list(cols)].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+    valid_mask = np.all(np.isfinite(odds) & (odds > 1.0), axis=1)
+    if not np.any(valid_mask):
+        return np.empty(0, dtype=float), valid_mask
+
+    inv = 1.0 / odds[valid_mask]
+    p_pos = inv[:, 0] / (inv[:, 0] + inv[:, 1])
+    return p_pos, valid_mask
+
+
+def benchmark_over_under_odds(
+    df: pd.DataFrame,
+    y_over: np.ndarray,
+) -> dict[str, dict[str, float]]:
+    """Evaluate de-vigged Over/Under 2.5 bookmaker benchmarks from football-data.co.uk CSVs."""
+    candidates = [
+        ("Market Avg Opening (Avg>2.5/<2.5)", ("Avg>2.5", "Avg<2.5")),
+        ("Market Avg Closing (AvgC>2.5/<2.5)", ("AvgC>2.5", "AvgC<2.5")),
+        ("Pinnacle Opening (P>2.5/<2.5)", ("P>2.5", "P<2.5")),
+        ("Bet365 Opening (B365>2.5/<2.5)", ("B365>2.5", "B365<2.5")),
+    ]
+    results: dict[str, dict[str, float]] = {}
+    for label, cols in candidates:
+        p_over, mask = devig_binary_odds(df, cols=cols)
+        if len(p_over) > 0:
+            results[label] = evaluate_binary_predictions(y_over[mask], p_over)
+    return results
+
+
+def format_binary_metrics_table(rows: list[tuple[str, dict[str, float]]]) -> str:
+    """Format binary goal-market benchmark metrics into a clean aligned CLI table."""
+    header = (
+        f"{'Goal Market / Benchmark':<38} {'N':>5} {'Acc':>7} {'LogLoss':>8} "
+        f"{'Brier':>7} {'ECE':>7} {'Pred%':>7} {'Act%':>7}"
+    )
+    sep = "-" * len(header)
+    lines = [header, sep]
+    for name, m in rows:
+        lines.append(
+            f"{name:<38} {int(m['n_matches']):>5d} {m['accuracy']:>6.2%} "
+            f"{m['log_loss']:>8.4f} {m['brier']:>7.4f} {m['ece']:>7.4f} "
+            f"{m['mean_pred_prob']:>6.1%} {m['actual_rate']:>6.1%}"
+        )
+    return "\n".join(lines)

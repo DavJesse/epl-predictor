@@ -163,7 +163,8 @@ components:
       - mean_pred_draw_prob
       - actual_draw_rate
       title: BenchmarkMetrics
-      description: Walk-forward evaluation metrics for a model or bookmaker benchmark.
+      description: Walk-forward evaluation metrics for a 3-way 1X2 model or bookmaker
+        benchmark.
     BenchmarksResponse:
       properties:
         trained_at_utc:
@@ -192,6 +193,10 @@ components:
             $ref: '#/components/schemas/BenchmarkMetrics'
           type: array
           title: Market Benchmarks
+        goal_market_benchmarks:
+          allOf:
+          - $ref: '#/components/schemas/GoalMarketBenchmarks'
+          nullable: true
       type: object
       required:
       - trained_at_utc
@@ -204,6 +209,44 @@ components:
       - market_benchmarks
       title: BenchmarksResponse
       description: Walk-forward benchmark comparison and model training metadata.
+    BinaryBenchmarkMetrics:
+      properties:
+        name:
+          type: string
+          title: Name
+        n_matches:
+          type: integer
+          title: N Matches
+        accuracy:
+          type: number
+          title: Accuracy
+        log_loss:
+          type: number
+          title: Log Loss
+        brier:
+          type: number
+          title: Brier
+        ece:
+          type: number
+          title: Ece
+        mean_pred_prob:
+          type: number
+          title: Mean Pred Prob
+        actual_rate:
+          type: number
+          title: Actual Rate
+      type: object
+      required:
+      - name
+      - n_matches
+      - accuracy
+      - log_loss
+      - brier
+      - ece
+      - mean_pred_prob
+      - actual_rate
+      title: BinaryBenchmarkMetrics
+      description: Walk-forward binary calibration metrics for Over/Under 2.5 or BTTS.
     BlendWeightsPayload:
       properties:
         dixon_coles:
@@ -225,6 +268,87 @@ components:
       - xgboost
       - temperature
       title: BlendWeightsPayload
+    BttsBenchmarks:
+      properties:
+        dixon_coles:
+          $ref: '#/components/schemas/BinaryBenchmarkMetrics'
+      type: object
+      required:
+      - dixon_coles
+      title: BttsBenchmarks
+    BttsFairOdds:
+      properties:
+        'yes':
+          type: number
+          title: 'Yes'
+          minimum: 1.0
+          exclusiveMinimum: true
+        'no':
+          type: number
+          title: 'No'
+          minimum: 1.0
+          exclusiveMinimum: true
+      type: object
+      required:
+      - 'yes'
+      - 'no'
+      title: BttsFairOdds
+    BttsMarketForecast:
+      properties:
+        probs:
+          $ref: '#/components/schemas/BttsProbs'
+        fair_odds:
+          $ref: '#/components/schemas/BttsFairOdds'
+      type: object
+      required:
+      - probs
+      - fair_odds
+      title: BttsMarketForecast
+      description: Dixon-Coles Both Teams To Score (BTTS) probabilities and break-even
+        fair odds.
+    BttsOddsInput:
+      properties:
+        'yes':
+          type: number
+          maximum: 1000.0
+          title: 'Yes'
+          description: Decimal odds for BTTS Yes.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 2.05
+        'no':
+          type: number
+          maximum: 1000.0
+          title: 'No'
+          description: Decimal odds for BTTS No.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 1.78
+      additionalProperties: false
+      type: object
+      required:
+      - 'yes'
+      - 'no'
+      title: BttsOddsInput
+      description: Optional two-sided bookmaker decimal odds for Both Teams To Score
+        (BTTS).
+    BttsProbs:
+      properties:
+        'yes':
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: 'Yes'
+        'no':
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: 'No'
+      type: object
+      required:
+      - 'yes'
+      - 'no'
+      title: BttsProbs
     ComponentBreakdown:
       properties:
         dixon_coles:
@@ -292,6 +416,10 @@ components:
           title: Recommended Stake
           type: number
           nullable: true
+        recommended_adjusted_stake:
+          title: Recommended Adjusted Stake
+          type: number
+          nullable: true
       type: object
       required:
       - ev_threshold
@@ -301,7 +429,8 @@ components:
       - rows
       - signal
       title: EvAnalysis
-      description: Complete EV comparison against user-supplied market odds.
+      description: Backward-compatible 1X2 EV comparison against user-supplied market
+        odds.
     EvOutcomeRow:
       properties:
         outcome:
@@ -329,6 +458,22 @@ components:
         suggested_stake:
           type: number
           title: Suggested Stake
+        adjusted_stake:
+          type: number
+          title: Adjusted Stake
+        loss_prob:
+          type: number
+          title: Loss Prob
+        return_std_dev:
+          type: number
+          title: Return Std Dev
+        risk_tier:
+          type: string
+          enum:
+          - LOW
+          - MODERATE
+          - HIGH
+          title: Risk Tier
       type: object
       required:
       - outcome
@@ -338,8 +483,13 @@ components:
       - edge
       - ev
       - suggested_stake
+      - adjusted_stake
+      - loss_prob
+      - return_std_dev
+      - risk_tier
       title: EvOutcomeRow
-      description: Per-outcome Expected Value and fractional Kelly stake calculation.
+      description: Per-outcome 1X2 Expected Value, risk metrics, and fractional Kelly
+        stake.
     FairOdds:
       properties:
         H:
@@ -390,6 +540,10 @@ components:
           maximum: 1.0
           minimum: 0.0
           title: Btts
+        over_under_2_5:
+          $ref: '#/components/schemas/OverUnderMarketForecast'
+        btts_market:
+          $ref: '#/components/schemas/BttsMarketForecast'
         top_scorelines:
           items:
             $ref: '#/components/schemas/ScorelineProb'
@@ -413,10 +567,23 @@ components:
       - expected_away_goals
       - over_2_5
       - btts
+      - over_under_2_5
+      - btts_market
       - top_scorelines
       - scoreline_matrix
       title: ForecastPayload
       description: Complete calibrated ensemble + Dixon-Coles match forecast.
+    GoalMarketBenchmarks:
+      properties:
+        over_under_2_5:
+          $ref: '#/components/schemas/OverUnderBenchmarks'
+        btts:
+          $ref: '#/components/schemas/BttsBenchmarks'
+      type: object
+      required:
+      - over_under_2_5
+      - btts
+      title: GoalMarketBenchmarks
     HealthResponse:
       properties:
         status:
@@ -461,6 +628,195 @@ components:
       - active_team_count
       title: HealthResponse
       description: Service, dataset, and model readiness metadata.
+    MarketEvAnalysis:
+      properties:
+        market:
+          type: string
+          enum:
+          - match_result_1x2
+          - over_under_2_5
+          - btts
+          title: Market
+        ev_threshold:
+          type: number
+          title: Ev Threshold
+        kelly_fraction:
+          type: number
+          title: Kelly Fraction
+        max_stake_cap:
+          type: number
+          title: Max Stake Cap
+        overround:
+          type: number
+          title: Overround
+          description: Bookmaker margin (sum(1/odds) - 1).
+        rows:
+          items:
+            $ref: '#/components/schemas/MarketEvRow'
+          type: array
+          title: Rows
+        signal:
+          type: string
+          enum:
+          - VALUE
+          - PASS
+          title: Signal
+        recommended_outcome:
+          title: Recommended Outcome
+          type: string
+          enum:
+          - H
+          - D
+          - A
+          - over
+          - under
+          - 'yes'
+          - 'no'
+          nullable: true
+        recommended_ev:
+          title: Recommended Ev
+          type: number
+          nullable: true
+        recommended_stake:
+          title: Recommended Stake
+          type: number
+          nullable: true
+        recommended_adjusted_stake:
+          title: Recommended Adjusted Stake
+          type: number
+          nullable: true
+      type: object
+      required:
+      - market
+      - ev_threshold
+      - kelly_fraction
+      - max_stake_cap
+      - overround
+      - rows
+      - signal
+      title: MarketEvAnalysis
+      description: Complete EV and risk breakdown for a single market (1X2, Over/Under
+        2.5, or BTTS).
+    MarketEvBundle:
+      properties:
+        match_result_1x2:
+          allOf:
+          - $ref: '#/components/schemas/MarketEvAnalysis'
+          nullable: true
+        over_under_2_5:
+          allOf:
+          - $ref: '#/components/schemas/MarketEvAnalysis'
+          nullable: true
+        btts:
+          allOf:
+          - $ref: '#/components/schemas/MarketEvAnalysis'
+          nullable: true
+        total_match_stake_cap:
+          type: number
+          title: Total Match Stake Cap
+          description: Maximum combined bankroll stake allowed on one fixture.
+        combined_raw_stake:
+          type: number
+          title: Combined Raw Stake
+          description: Sum of recommended stakes before single-match capping.
+        combined_capped_stake:
+          type: number
+          title: Combined Capped Stake
+          description: Sum of adjusted stakes after single-match capping.
+        recommended_markets:
+          items:
+            type: string
+            enum:
+            - match_result_1x2
+            - over_under_2_5
+            - btts
+          type: array
+          title: Recommended Markets
+          description: Markets clearing ev_threshold.
+        correlation_notice:
+          title: Correlation Notice
+          description: Advisory notice emitted when >=2 correlated markets on the
+            same match show positive EV.
+          type: string
+          nullable: true
+      type: object
+      required:
+      - total_match_stake_cap
+      - combined_raw_stake
+      - combined_capped_stake
+      - recommended_markets
+      title: MarketEvBundle
+      description: Multi-market EV & risk container with 5% combined same-match exposure
+        capping.
+    MarketEvRow:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - H
+          - D
+          - A
+          - over
+          - under
+          - 'yes'
+          - 'no'
+          title: Outcome
+        decimal_odds:
+          type: number
+          title: Decimal Odds
+        model_prob:
+          type: number
+          title: Model Prob
+        market_prob:
+          type: number
+          title: Market Prob
+        edge:
+          type: number
+          title: Edge
+        ev:
+          type: number
+          title: Ev
+        suggested_stake:
+          type: number
+          title: Suggested Stake
+        adjusted_stake:
+          type: number
+          title: Adjusted Stake
+        loss_prob:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Loss Prob
+          description: Probability that a stake on this option loses.
+        return_std_dev:
+          type: number
+          minimum: 0.0
+          title: Return Std Dev
+          description: 1-unit stake return standard deviation.
+        risk_tier:
+          type: string
+          enum:
+          - LOW
+          - MODERATE
+          - HIGH
+          title: Risk Tier
+          description: 'Volatility tier: LOW (>=55%), MODERATE (35-55%), HIGH (<35%).'
+      type: object
+      required:
+      - outcome
+      - decimal_odds
+      - model_prob
+      - market_prob
+      - edge
+      - ev
+      - suggested_stake
+      - adjusted_stake
+      - loss_prob
+      - return_std_dev
+      - risk_tier
+      title: MarketEvRow
+      description: Generalized per-option EV, risk, and stake row across 1X2, O/U
+        2.5, and BTTS.
     MatchupInfo:
       properties:
         home_team:
@@ -552,6 +908,93 @@ components:
       - A
       title: OutcomeProbs
       description: Three-way 1X2 outcome probabilities summing to 1.0.
+    OverUnderBenchmarks:
+      properties:
+        dixon_coles:
+          $ref: '#/components/schemas/BinaryBenchmarkMetrics'
+        market_benchmarks:
+          items:
+            $ref: '#/components/schemas/BinaryBenchmarkMetrics'
+          type: array
+          title: Market Benchmarks
+      type: object
+      required:
+      - dixon_coles
+      - market_benchmarks
+      title: OverUnderBenchmarks
+    OverUnderFairOdds:
+      properties:
+        over:
+          type: number
+          title: Over
+          minimum: 1.0
+          exclusiveMinimum: true
+        under:
+          type: number
+          title: Under
+          minimum: 1.0
+          exclusiveMinimum: true
+      type: object
+      required:
+      - over
+      - under
+      title: OverUnderFairOdds
+    OverUnderMarketForecast:
+      properties:
+        probs:
+          $ref: '#/components/schemas/OverUnderProbs'
+        fair_odds:
+          $ref: '#/components/schemas/OverUnderFairOdds'
+      type: object
+      required:
+      - probs
+      - fair_odds
+      title: OverUnderMarketForecast
+      description: Dixon-Coles Over/Under 2.5 Goals probabilities and break-even fair
+        odds.
+    OverUnderOddsInput:
+      properties:
+        over:
+          type: number
+          maximum: 1000.0
+          title: Over
+          description: Decimal odds for Over 2.5 Goals.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 1.72
+        under:
+          type: number
+          maximum: 1000.0
+          title: Under
+          description: Decimal odds for Under 2.5 Goals.
+          minimum: 1.01
+          exclusiveMinimum: true
+          example: 2.15
+      additionalProperties: false
+      type: object
+      required:
+      - over
+      - under
+      title: OverUnderOddsInput
+      description: Optional two-sided bookmaker decimal odds for Over / Under 2.5
+        Goals.
+    OverUnderProbs:
+      properties:
+        over:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Over
+        under:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Under
+      type: object
+      required:
+      - over
+      - under
+      title: OverUnderProbs
     PredictRequest:
       properties:
         home_team:
@@ -574,10 +1017,22 @@ components:
           format: date
           nullable: true
         odds:
-          description: Optional bookmaker decimal odds for Expected Value (EV) & Kelly
-            stake sizing.
+          description: Optional 3-way bookmaker decimal odds (H, D, A) for Match Result
+            EV & Kelly sizing.
           allOf:
           - $ref: '#/components/schemas/OddsInput'
+          nullable: true
+        over_under_2_5_odds:
+          description: Optional 2-way bookmaker decimal odds (over, under) for Over/Under
+            2.5 Goals EV & risk sizing.
+          allOf:
+          - $ref: '#/components/schemas/OverUnderOddsInput'
+          nullable: true
+        btts_odds:
+          description: Optional 2-way bookmaker decimal odds (yes, no) for Both Teams
+            To Score EV & risk sizing.
+          allOf:
+          - $ref: '#/components/schemas/BttsOddsInput'
           nullable: true
         ev_threshold:
           type: number
@@ -602,9 +1057,13 @@ components:
       - home_team
       - away_team
       title: PredictRequest
-      description: Input payload for forecasting an upcoming EPL match.
+      description: Input payload for forecasting an upcoming EPL match across 1X2,
+        O/U 2.5, and BTTS.
       example:
         away_team: Man United
+        btts_odds:
+          'no': 1.78
+          'yes': 2.05
         ev_threshold: 0.03
         home_team: Arsenal
         kelly_fraction: 0.25
@@ -612,6 +1071,9 @@ components:
           A: 7.6
           D: 5.6
           H: 1.37
+        over_under_2_5_odds:
+          over: 1.72
+          under: 2.15
     PredictResponse:
       properties:
         matchup:
@@ -623,6 +1085,10 @@ components:
         ev_analysis:
           allOf:
           - $ref: '#/components/schemas/EvAnalysis'
+          nullable: true
+        market_ev:
+          allOf:
+          - $ref: '#/components/schemas/MarketEvBundle'
           nullable: true
       type: object
       required:

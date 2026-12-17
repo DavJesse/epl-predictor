@@ -297,23 +297,27 @@ class DixonColesModel:
             out[i] = details["probs_adh"]
         return out
 
-    def predict_walk_forward(
+    def predict_walk_forward_full(
         self,
         train_df: pd.DataFrame,
         test_df: pd.DataFrame,
         refit_interval_days: int = 28,
-    ) -> np.ndarray:
-        """Predict test_df chronologically, periodically refitting on strictly past matches only."""
+    ) -> dict[str, np.ndarray]:
+        """Predict 1X2, Over 2.5, and BTTS chronologically, refitting strictly on past dates."""
         test_sorted = test_df.copy()
         test_dates = pd.to_datetime(test_sorted["Date"])
         order = np.argsort(test_dates.to_numpy(), kind="mergesort")
 
-        preds_ordered = np.zeros((len(test_sorted), 3), dtype=float)
+        n = len(test_sorted)
+        preds_adh = np.zeros((n, 3), dtype=float)
+        preds_over_25 = np.zeros(n, dtype=float)
+        preds_btts = np.zeros(n, dtype=float)
+
         last_fit_date: pd.Timestamp | None = None
         history_frames: list[pd.DataFrame] = [train_df]
         pending_rows: list[int] = []
 
-        for pos, orig_i in enumerate(order):
+        for orig_i in order:
             row = test_sorted.iloc[orig_i]
             match_date = pd.Timestamp(row["Date"])
 
@@ -322,7 +326,6 @@ class DixonColesModel:
                     # Only include strictly earlier dates to guarantee zero same-day leakage
                     completed = test_sorted.iloc[pending_rows]
                     past_only = completed[pd.to_datetime(completed["Date"]) < match_date]
-                    still_same_day = completed[pd.to_datetime(completed["Date"]) >= match_date]
                     if not past_only.empty:
                         history_frames.append(past_only)
                     pending_rows = [
@@ -330,7 +333,6 @@ class DixonColesModel:
                         for orig_j in pending_rows
                         if pd.Timestamp(test_sorted.iloc[orig_j]["Date"]) >= match_date
                     ]
-                    _ = still_same_day
                 fit_df = pd.concat(history_frames, ignore_index=True)
                 self.fit(fit_df, ref_date=match_date)
                 last_fit_date = match_date
@@ -341,10 +343,29 @@ class DixonColesModel:
                 str(row["AwayTeam"]),
                 no_fans=no_fans,
             )
-            preds_ordered[orig_i] = details["probs_adh"]
+            preds_adh[orig_i] = details["probs_adh"]
+            preds_over_25[orig_i] = details["over_2_5"]
+            preds_btts[orig_i] = details["btts"]
             pending_rows.append(orig_i)
 
-        return preds_ordered
+        return {
+            "probs_adh": preds_adh,
+            "over_2_5": preds_over_25,
+            "btts": preds_btts,
+        }
+
+    def predict_walk_forward(
+        self,
+        train_df: pd.DataFrame,
+        test_df: pd.DataFrame,
+        refit_interval_days: int = 28,
+    ) -> np.ndarray:
+        """Predict test_df chronologically, periodically refitting on strictly past matches only."""
+        return self.predict_walk_forward_full(
+            train_df=train_df,
+            test_df=test_df,
+            refit_interval_days=refit_interval_days,
+        )["probs_adh"]
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize model parameters to a pure JSON-compatible dictionary."""

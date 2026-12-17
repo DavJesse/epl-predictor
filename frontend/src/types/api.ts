@@ -1,4 +1,7 @@
 export type OutcomeKey = 'H' | 'D' | 'A';
+export type AnyOutcomeKey = 'H' | 'D' | 'A' | 'over' | 'under' | 'yes' | 'no';
+export type MarketKey = 'match_result_1x2' | 'over_under_2_5' | 'btts';
+export type RiskTier = 'LOW' | 'MODERATE' | 'HIGH';
 
 export interface HealthResponse {
   status: 'ok';
@@ -36,11 +39,23 @@ export interface OddsInput {
   A: number;
 }
 
+export interface OverUnderOddsInput {
+  over: number;
+  under: number;
+}
+
+export interface BttsOddsInput {
+  yes: number;
+  no: number;
+}
+
 export interface PredictRequest {
   home_team: string;
   away_team: string;
   match_date?: string | null;
   odds?: OddsInput | null;
+  over_under_2_5_odds?: OverUnderOddsInput | null;
+  btts_odds?: BttsOddsInput | null;
   ev_threshold?: number;
   kelly_fraction?: number;
 }
@@ -49,6 +64,28 @@ export interface OutcomeProbs {
   H: number;
   D: number;
   A: number;
+}
+
+export interface OverUnderMarketForecast {
+  probs: {
+    over: number;
+    under: number;
+  };
+  fair_odds: {
+    over: number;
+    under: number;
+  };
+}
+
+export interface BttsMarketForecast {
+  probs: {
+    yes: number;
+    no: number;
+  };
+  fair_odds: {
+    yes: number;
+    no: number;
+  };
 }
 
 export interface ScorelineProb {
@@ -69,8 +106,49 @@ export interface ForecastPayload {
   expected_away_goals: number;
   over_2_5: number;
   btts: number;
+  over_under_2_5: OverUnderMarketForecast;
+  btts_market: BttsMarketForecast;
   top_scorelines: ScorelineProb[];
   scoreline_matrix: number[][];
+}
+
+export interface MarketEvRow {
+  outcome: AnyOutcomeKey;
+  decimal_odds: number;
+  model_prob: number;
+  market_prob: number;
+  edge: number;
+  ev: number;
+  suggested_stake: number;
+  adjusted_stake: number;
+  loss_prob: number;
+  return_std_dev: number;
+  risk_tier: RiskTier;
+}
+
+export interface MarketEvAnalysis {
+  market: MarketKey;
+  ev_threshold: number;
+  kelly_fraction: number;
+  max_stake_cap: number;
+  overround: number;
+  rows: MarketEvRow[];
+  signal: 'VALUE' | 'PASS';
+  recommended_outcome: AnyOutcomeKey | null;
+  recommended_ev: number | null;
+  recommended_stake: number | null;
+  recommended_adjusted_stake: number | null;
+}
+
+export interface MarketEvBundle {
+  match_result_1x2: MarketEvAnalysis | null;
+  over_under_2_5: MarketEvAnalysis | null;
+  btts: MarketEvAnalysis | null;
+  total_match_stake_cap: number;
+  combined_raw_stake: number;
+  combined_capped_stake: number;
+  recommended_markets: MarketKey[];
+  correlation_notice: string | null;
 }
 
 export interface EvOutcomeRow {
@@ -81,6 +159,10 @@ export interface EvOutcomeRow {
   edge: number;
   ev: number;
   suggested_stake: number;
+  adjusted_stake: number;
+  loss_prob: number;
+  return_std_dev: number;
+  risk_tier: RiskTier;
 }
 
 export interface EvAnalysis {
@@ -93,6 +175,7 @@ export interface EvAnalysis {
   recommended_outcome: OutcomeKey | null;
   recommended_ev: number | null;
   recommended_stake: number | null;
+  recommended_adjusted_stake: number | null;
 }
 
 export interface PredictResponse {
@@ -110,6 +193,7 @@ export interface PredictResponse {
   };
   forecast: ForecastPayload;
   ev_analysis: EvAnalysis | null;
+  market_ev: MarketEvBundle | null;
 }
 
 export interface BenchmarkMetrics {
@@ -122,6 +206,27 @@ export interface BenchmarkMetrics {
   ece: number;
   mean_pred_draw_prob: number;
   actual_draw_rate: number;
+}
+
+export interface BinaryBenchmarkMetrics {
+  name: string;
+  n_matches: number;
+  accuracy: number;
+  log_loss: number;
+  brier: number;
+  ece: number;
+  mean_pred_prob: number;
+  actual_rate: number;
+}
+
+export interface GoalMarketBenchmarks {
+  over_under_2_5: {
+    dixon_coles: BinaryBenchmarkMetrics;
+    market_benchmarks: BinaryBenchmarkMetrics[];
+  };
+  btts: {
+    dixon_coles: BinaryBenchmarkMetrics;
+  };
 }
 
 export interface BenchmarksResponse {
@@ -138,4 +243,5 @@ export interface BenchmarksResponse {
   };
   ensemble: BenchmarkMetrics;
   market_benchmarks: BenchmarkMetrics[];
+  goal_market_benchmarks: GoalMarketBenchmarks | null;
 }
