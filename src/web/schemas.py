@@ -417,6 +417,51 @@ class BenchmarksResponse(BaseModel):
     goal_market_benchmarks: GoalMarketBenchmarks | None = None
 
 
+class BookmakerSummary(BaseModel):
+    """Identifier and display title for an available bookmaker firm."""
+
+    key: str = Field(..., description="Machine-readable bookmaker key (e.g., 'betway', 'market_average').")
+    title: str = Field(..., description="Human-readable bookmaker name (e.g., 'Betway').")
+
+
+class BookmakerOddsEntry(BaseModel):
+    """Decimal odds offered by a single bookmaker (or synthesized market average) for one fixture."""
+
+    key: str = Field(..., description="Bookmaker key (e.g., 'betway', 'bet365', 'market_average').")
+    title: str = Field(..., description="Bookmaker display title.")
+    last_update: str | None = Field(default=None, description="UTC ISO timestamp of last bookmaker update.")
+    odds_1x2: OddsInput | None = Field(default=None, description="3-way Match Result (1X2) decimal odds.")
+    over_under_2_5_odds: OverUnderOddsInput | None = Field(
+        default=None, description="2-way Over/Under 2.5 Goals decimal odds (strictly line 2.5)."
+    )
+
+
+class UpcomingFixture(BaseModel):
+    """A scheduled upcoming EPL match with canonical club names and per-bookmaker odds."""
+
+    id: str = Field(..., description="Upstream fixture identifier.")
+    commence_time: str = Field(..., description="Scheduled kickoff timestamp in UTC ISO-8601 format.")
+    match_date: str = Field(..., description="Fixture date in YYYY-MM-DD format for prediction requests.")
+    home_team: str = Field(..., description="Canonical home club name matching the ML model.")
+    away_team: str = Field(..., description="Canonical away club name matching the ML model.")
+    bookmakers: list[BookmakerOddsEntry] = Field(
+        ..., description="Available bookmaker odds (Market Average first, then individual firms)."
+    )
+
+
+class UpcomingFixturesResponse(BaseModel):
+    """Response returned by GET /api/upcoming-fixtures."""
+
+    available: bool = Field(..., description="True when live upcoming fixtures were loaded successfully.")
+    message: str | None = Field(default=None, description="Status or fallback notice for the user.")
+    cached_at_utc: str | None = Field(default=None, description="UTC ISO timestamp when odds were cached.")
+    cache_ttl_seconds: int = Field(..., description="Server-side cache TTL in seconds.")
+    fixtures: list[UpcomingFixture] = Field(default_factory=list, description="Chronologically sorted upcoming matches.")
+    available_bookmakers: list[BookmakerSummary] = Field(
+        default_factory=list, description="Distinct bookmakers available across returned fixtures."
+    )
+
+
 class ErrorResponse(BaseModel):
     """Sanitized error response payload."""
 
