@@ -31,9 +31,12 @@ from src.features.build_features import build_and_save_features
 from src.models.dixon_coles import DixonColesModel
 from src.models.evaluate import (
     benchmark_market_odds,
+    benchmark_over_under_odds,
     compute_sample_weights,
     encode_targets,
+    evaluate_binary_predictions,
     evaluate_predictions,
+    format_binary_metrics_table,
     format_metrics_table,
     normalize_probs,
     simulate_ev_betting,
@@ -370,6 +373,8 @@ def run_walk_forward_backtest(
 
     oof_y: list[np.ndarray] = []
     oof_dc: list[np.ndarray] = []
+    oof_over_25: list[np.ndarray] = []
+    oof_btts: list[np.ndarray] = []
     oof_lr: list[np.ndarray] = []
     oof_xgb: list[np.ndarray] = []
     oof_ens: list[np.ndarray] = []
@@ -395,7 +400,8 @@ def run_walk_forward_backtest(
 
         # 1. Dixon-Coles (periodically refit strictly on past dates)
         dc = DixonColesModel()
-        p_dc = dc.predict_walk_forward(train_df, test_df, refit_interval_days=refit_dc_days)
+        dc_wf = dc.predict_walk_forward_full(train_df, test_df, refit_interval_days=refit_dc_days)
+        p_dc = dc_wf["probs_adh"]
 
         # 2. Regularized Multinomial Logistic Regression
         lr = JsonLogisticModel(c_reg=0.08).fit(X_tr, y_tr, sample_weight=w_tr)
@@ -419,6 +425,8 @@ def run_walk_forward_backtest(
 
         oof_y.append(y_te)
         oof_dc.append(p_dc)
+        oof_over_25.append(dc_wf["over_2_5"])
+        oof_btts.append(dc_wf["btts"])
         oof_lr.append(p_lr)
         oof_xgb.append(p_xgb)
         oof_ens.append(p_ens)
@@ -452,11 +460,26 @@ def run_walk_forward_backtest(
     # Aggregate across all walk-forward evaluation seasons
     all_y = np.concatenate(oof_y)
     all_dc = np.vstack(oof_dc)
+    all_over_25 = np.concatenate(oof_over_25)
+    all_btts = np.concatenate(oof_btts)
     all_lr = np.vstack(oof_lr)
     all_xgb = np.vstack(oof_xgb)
     all_ens = np.vstack(oof_ens)
     all_prior = np.vstack(oof_prior)
     all_df = pd.concat(oof_df_parts, ignore_index=True)
+
+    y_over_25 = ((all_df["FTHG"].to_numpy(dtype=int) + all_df["FTAG"].to_numpy(dtype=int)) >= 3).astype(int)
+    y_btts = ((all_df["FTHG"].to_numpy(dtype=int) >= 1) & (all_df["FTAG"].to_numpy(dtype=int) >= 1)).astype(int)
+
+    goal_market_benchmarks = {
+        "over_under_2_5": {
+            "dixon_coles": evaluate_binary_predictions(y_over_25, all_over_25),
+            "market": benchmark_over_under_odds(all_df, y_over_25),
+        },
+        "btts": {
+            "dixon_coles": evaluate_binary_predictions(y_btts, all_btts),
+        },
+    }
 
     agg_metrics = {
         "prior": evaluate_predictions(all_y, all_prior),
@@ -465,6 +488,7 @@ def run_walk_forward_backtest(
         "xgboost": evaluate_predictions(all_y, all_xgb),
         "ensemble": evaluate_predictions(all_y, all_ens),
         "market": benchmark_market_odds(all_df, all_y),
+        "goal_markets": goal_market_benchmarks,
     }
 
     ev_sim = simulate_ev_betting(all_df, all_ens, odds_cols=("AvgA", "AvgD", "AvgH"), ev_threshold=0.05)
@@ -484,6 +508,15 @@ def run_walk_forward_backtest(
         for bm_name, bm_metrics in agg_metrics["market"].items():
             agg_rows.append((bm_name, bm_metrics))
         print(format_metrics_table(agg_rows))
+
+        print(f"\n=== WALK-FORWARD GOAL MARKETS (OVER/UNDER 2.5 & BTTS, {len(all_y)} matches) ===")
+        goal_rows = [
+            ("Dixon-Coles Over/Under 2.5", goal_market_benchmarks["over_under_2_5"]["dixon_coles"]),
+        ]
+        for bm_name, bm_metrics in goal_market_benchmarks["over_under_2_5"]["market"].items():
+            goal_rows.append((bm_name, bm_metrics))
+        goal_rows.append(("Dixon-Coles BTTS", goal_market_benchmarks["btts"]["dixon_coles"]))
+        print(format_binary_metrics_table(goal_rows))
         print(
             f"\nLearned Ensemble Weights: DC={final_weights[0]:.3f}, "
             f"LogReg={final_weights[1]:.3f}, XGB={final_weights[2]:.3f} | Temp={final_temp:.3f}"
@@ -534,6 +567,7 @@ def train_and_save_ensemble(
         "latest_match_date": str(df["Date"].max().date()),
         "walk_forward_aggregate": backtest["aggregate"]["ensemble"],
         "walk_forward_market": backtest["aggregate"]["market"],
+        "walk_forward_goal_markets": backtest["aggregate"]["goal_markets"],
     }
 
     ensemble = CalibratedEnsemble(
