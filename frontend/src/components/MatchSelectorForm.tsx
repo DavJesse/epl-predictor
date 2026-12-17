@@ -395,7 +395,7 @@ export function MatchSelectorForm({
       noValidate
     >
       {/* Header & Fixture Mode Toggle */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-mono text-sm font-semibold uppercase tracking-wider text-heading dark:text-blue-300">
             Fixture Configuration
@@ -405,134 +405,132 @@ export function MatchSelectorForm({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Segmented Mode Control */}
-          <div
-            role="group"
-            aria-label="Fixture selection mode"
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+        {/* Segmented Mode Control (anchored consistently top-right in both modes) */}
+        <div
+          role="group"
+          aria-label="Fixture selection mode"
+          className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+        >
+          <button
+            type="button"
+            onClick={() => handleSelectFixtureMode('manual')}
+            aria-pressed={fixtureMode === 'manual'}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              fixtureMode === 'manual'
+                ? 'bg-white text-primary shadow-sm dark:bg-slate-900 dark:text-blue-300'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => handleSelectFixtureMode('manual')}
-              aria-pressed={fixtureMode === 'manual'}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                fixtureMode === 'manual'
-                  ? 'bg-white text-primary shadow-sm dark:bg-slate-900 dark:text-blue-300'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              Manual Fixture
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectFixtureMode('upcoming')}
-              aria-pressed={fixtureMode === 'upcoming'}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                fixtureMode === 'upcoming'
-                  ? 'bg-white text-primary shadow-sm dark:bg-slate-900 dark:text-blue-300'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-              Upcoming Gameweek
-              {hasUpcomingFixtures && (
-                <span className="rounded-full bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-primary dark:bg-blue-950 dark:text-blue-300">
-                  {fixtures.length}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {fixtureMode === 'manual' && (
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={includeHistorical}
-                onChange={(e) => setIncludeHistorical(e.target.checked)}
-                className="h-4 w-4 cursor-pointer rounded border-slate-300 text-primary focus:ring-primary dark:border-slate-600 dark:bg-slate-800"
-              />
-              Include relegated / historical clubs
-            </label>
-          )}
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            Manual Fixture
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectFixtureMode('upcoming')}
+            aria-pressed={fixtureMode === 'upcoming'}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              fixtureMode === 'upcoming'
+                ? 'bg-white text-primary shadow-sm dark:bg-slate-900 dark:text-blue-300'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+            Upcoming Gameweek
+            {hasUpcomingFixtures && (
+              <span className="rounded-full bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-primary dark:bg-blue-950 dark:text-blue-300">
+                {fixtures.length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
       {/* Mode A: Manual Home vs Away Selector Grid */}
       {fixtureMode === 'manual' ? (
-        <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr_auto]">
-          <div>
-            <label
-              htmlFor="home-team-select"
-              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300"
-            >
-              Home Club
-            </label>
-            <select
-              id="home-team-select"
-              value={homeTeam}
-              onChange={(e) => onChangeHome(e.target.value)}
-              className="w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition-colors duration-150 hover:border-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:focus:border-blue-400 dark:focus:ring-blue-400/25"
-            >
-              {selectableTeams.map((t) => (
-                <option key={t.name} value={t.name} disabled={t.name === awayTeam}>
-                  {t.name} (Elo {Math.round(t.elo)})
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr_auto]">
+            <div>
+              <label
+                htmlFor="home-team-select"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+              >
+                Home Club
+              </label>
+              <select
+                id="home-team-select"
+                value={homeTeam}
+                onChange={(e) => onChangeHome(e.target.value)}
+                className="w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition-colors duration-150 hover:border-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:focus:border-blue-400 dark:focus:ring-blue-400/25"
+              >
+                {selectableTeams.map((t) => (
+                  <option key={t.name} value={t.name} disabled={t.name === awayTeam}>
+                    {t.name} (Elo {Math.round(t.elo)})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="flex justify-center">
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={handleSwap}
+                title="Swap Home and Away clubs"
+                aria-label="Swap Home and Away clubs"
+                className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-slate-700 transition-colors duration-150 hover:border-primary hover:bg-blue-50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:bg-slate-700 dark:hover:text-blue-300"
+              >
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="away-team-select"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+              >
+                Away Club
+              </label>
+              <select
+                id="away-team-select"
+                value={awayTeam}
+                onChange={(e) => onChangeAway(e.target.value)}
+                className="w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition-colors duration-150 hover:border-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:focus:border-blue-400 dark:focus:ring-blue-400/25"
+              >
+                {selectableTeams.map((t) => (
+                  <option key={t.name} value={t.name} disabled={t.name === homeTeam}>
+                    {t.name} (Elo {Math.round(t.elo)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
-              type="button"
-              onClick={handleSwap}
-              title="Swap Home and Away clubs"
-              aria-label="Swap Home and Away clubs"
-              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-slate-700 transition-colors duration-150 hover:border-primary hover:bg-blue-50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:bg-slate-700 dark:hover:text-blue-300"
+              type="submit"
+              disabled={loading}
+              className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-500 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-slate-900"
             >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Predicting…
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                  Run Forecast
+                </>
+              )}
             </button>
           </div>
 
-          <div>
-            <label
-              htmlFor="away-team-select"
-              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300"
-            >
-              Away Club
-            </label>
-            <select
-              id="away-team-select"
-              value={awayTeam}
-              onChange={(e) => onChangeAway(e.target.value)}
-              className="w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition-colors duration-150 hover:border-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:focus:border-blue-400 dark:focus:ring-blue-400/25"
-            >
-              {selectableTeams.map((t) => (
-                <option key={t.name} value={t.name} disabled={t.name === homeTeam}>
-                  {t.name} (Elo {Math.round(t.elo)})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-500 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-slate-900"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Predicting…
-              </>
-            ) : (
-              <>
-                <Play className="h-4 w-4" aria-hidden="true" />
-                Run Forecast
-              </>
-            )}
-          </button>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={includeHistorical}
+              onChange={(e) => setIncludeHistorical(e.target.checked)}
+              className="h-4 w-4 cursor-pointer rounded border-slate-300 text-primary focus:ring-primary dark:border-slate-600 dark:bg-slate-800"
+            />
+            Include relegated / historical clubs
+          </label>
         </div>
       ) : hasUpcomingFixtures ? (
         /* Mode B: Upcoming Gameweek Fixture Picker */
