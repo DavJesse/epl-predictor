@@ -33,8 +33,10 @@ from src.features.build_features import compute_features, extract_upcoming_match
 from src.models.dixon_coles import DixonColesModel, _tau_matrix
 from src.models.evaluate import (
     compute_sample_weights,
+    devig_binary_odds,
     devig_odds,
     encode_targets,
+    evaluate_binary_predictions,
     expected_calibration_error,
     multiclass_brier_score,
     ranked_probability_score,
@@ -49,7 +51,14 @@ from src.models.train_ensemble import (
     fit_regularized_xgb,
     optimize_blend_and_temperature,
 )
-from src.predict import compute_ev_report, predict_match, resolve_team_name
+from src.predict import (
+    build_multi_market_ev_bundle,
+    classify_risk_tier,
+    compute_ev_report,
+    compute_market_ev_report,
+    predict_match,
+    resolve_team_name,
+)
 
 
 def _make_synthetic_matches() -> pd.DataFrame:
@@ -606,12 +615,93 @@ class TestInferenceAndCLI(unittest.TestCase):
         self.assertTrue(args_dl.no_live)
 
         args_pred = parser.parse_args(
-            ["predict", "--home", "Arsenal", "--away", "Chelsea", "--odds-home", "1.8", "--offline"]
+            [
+                "predict",
+                "--home",
+                "Arsenal",
+                "--away",
+                "Chelsea",
+                "--odds-home",
+                "1.8",
+                "--odds-over",
+                "1.75",
+                "--odds-under",
+                "2.10",
+                "--odds-btts-yes",
+                "1.95",
+                "--odds-btts-no",
+                "1.85",
+                "--offline",
+            ]
         )
         self.assertEqual(args_pred.command, "predict")
         self.assertEqual(args_pred.home, "Arsenal")
         self.assertEqual(args_pred.odds_home, 1.8)
+        self.assertEqual(args_pred.odds_over, 1.75)
+        self.assertEqual(args_pred.odds_under, 2.10)
+        self.assertEqual(args_pred.odds_btts_yes, 1.95)
+        self.assertEqual(args_pred.odds_btts_no, 1.85)
         self.assertTrue(args_pred.offline)
+
+        # Partial 2-way odds pair must be rejected cleanly
+        self.assertIsNone(
+            predict_match("Arsenal", "Chelsea", odds_over=1.80, offline=True)
+        )
+        self.assertIsNone(
+            predict_match("Arsenal", "Chelsea", odds_btts_yes=1.95, offline=True)
+        )
+
+    def test_two_way_ev_risk_tiers_and_5pct_same_match_exposure_cap(self) -> None:
+        self.assertEqual(classify_risk_tier(0.60), "LOW")
+        self.assertEqual(classify_risk_tier(0.45), "MODERATE")
+        self.assertEqual(classify_risk_tier(0.25), "HIGH")
+
+        rep = compute_market_ev_report(
+            probs={"over": 0.60, "under": 0.40},
+            odds={"over": 2.00, "under": 2.00},
+            outcomes=("over", "under"),
+            kelly_fraction=0.25,
+            max_stake=0.05,
+        )
+        self.assertAlmostEqual(rep["overround"], 0.0, places=6)
+        by_out = {r["outcome"]: r for r in rep["rows"]}
+        self.assertAlmostEqual(by_out["over"]["ev"], 0.20, places=6)
+        self.assertAlmostEqual(by_out["over"]["loss_prob"], 0.40, places=6)
+        # Std dev = 2.0 * sqrt(0.6 * 0.4) = 2.0 * sqrt(0.24)
+        self.assertAlmostEqual(by_out["over"]["return_std_dev"], 2.0 * np.sqrt(0.24), places=6)
+        self.assertEqual(by_out["over"]["risk_tier"], "LOW")
+        self.assertEqual(by_out["under"]["risk_tier"], "MODERATE")
+
+        # Two strong +EV markets each hitting 5% cap individually -> combined 10% raw must scale to 5%
+        bundle = build_multi_market_ev_bundle(
+            market_inputs={
+                "over_under_2_5": ({"over": 0.65, "under": 0.35}, {"over": 2.00, "under": 2.00}),
+                "btts": ({"yes": 0.65, "no": 0.35}, {"yes": 2.00, "no": 2.00}),
+            },
+            ev_threshold=0.03,
+            kelly_fraction=0.25,
+            max_stake=0.05,
+            total_match_stake_cap=0.05,
+        )
+        self.assertEqual(bundle["recommended_markets"], ["over_under_2_5", "btts"])
+        self.assertAlmostEqual(bundle["combined_raw_stake"], 0.10, places=6)
+        self.assertAlmostEqual(bundle["combined_capped_stake"], 0.05, places=6)
+        self.assertAlmostEqual(bundle["over_under_2_5"]["recommended_adjusted_stake"], 0.025, places=6)
+        self.assertAlmostEqual(bundle["btts"]["recommended_adjusted_stake"], 0.025, places=6)
+        self.assertIsNotNone(bundle["correlation_notice"])
+
+    def test_binary_evaluation_and_devig_binary_odds(self) -> None:
+        y = np.array([1, 1, 0, 0])
+        p = np.array([0.5, 0.5, 0.5, 0.5])
+        metrics = evaluate_binary_predictions(y, p)
+        self.assertAlmostEqual(metrics["brier"], 0.25, places=6)
+        self.assertAlmostEqual(metrics["ece"], 0.0, places=6)
+
+        df = pd.DataFrame({"Avg>2.5": [1.80, np.nan], "Avg<2.5": [2.10, 2.00]})
+        p_over, mask = devig_binary_odds(df, ("Avg>2.5", "Avg<2.5"))
+        self.assertEqual(mask.tolist(), [True, False])
+        expected_p = (1.0 / 1.80) / ((1.0 / 1.80) + (1.0 / 2.10))
+        self.assertAlmostEqual(float(p_over[0]), expected_p, places=6)
 
 
 if __name__ == "__main__":
