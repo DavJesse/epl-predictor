@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 import pandas as pd
@@ -17,6 +18,7 @@ from src.features.build_features import extract_upcoming_match_features
 from src.models.train_ensemble import CalibratedEnsemble
 from src.predict import build_multi_market_ev_bundle, compute_ev_report
 from src.web.app import create_app
+from src.web.odds_client import OddsApiClient
 from src.web.security import SlidingWindowRateLimiter, parse_allowed_hosts, parse_allowed_origins
 from src.web.service import PredictorService
 
@@ -290,6 +292,99 @@ class TestReadOnlyWebAPI(unittest.TestCase):
             for bad_path in ("/../secret.txt", "/%2e%2e/secret.txt"):
                 r_bad = client.get(bad_path)
                 self.assertNotIn("TOP_SECRET", r_bad.text)
+
+    def test_upcoming_fixtures_endpoint_unconfigured_and_mocked_live(self) -> None:
+        # 1. Unconfigured client returns 200 with available=False
+        unconf_app = create_app(
+            service=self.service,
+            rate_limiter=SlidingWindowRateLimiter(predict_limit=100, read_limit=100),
+            odds_client=OddsApiClient(api_key=""),
+            frontend_dist_dir="__nonexistent__",
+        )
+        unconf_client = TestClient(unconf_app, base_url="http://localhost")
+        r_unconf = unconf_client.get("/api/upcoming-fixtures")
+        self.assertEqual(r_unconf.status_code, 200)
+        body_unconf = r_unconf.json()
+        self.assertFalse(body_unconf["available"])
+        self.assertEqual(body_unconf["fixtures"], [])
+
+        # 2. Mocked configured client maps teams, returns Betway + Market Average, and feeds POST /api/predict
+        mock_events = [
+            {
+                "id": "fixture-001",
+                "commence_time": "2026-12-20T15:00:00Z",
+                "home_team": "Arsenal",
+                "away_team": "Manchester United",
+                "bookmakers": [
+                    {
+                        "key": "betway",
+                        "title": "Betway",
+                        "last_update": "2026-12-18T10:00:00Z",
+                        "markets": [
+                            {
+                                "key": "h2h",
+                                "outcomes": [
+                                    {"name": "Arsenal", "price": 1.60},
+                                    {"name": "Draw", "price": 4.10},
+                                    {"name": "Manchester United", "price": 5.50},
+                                ],
+                            },
+                            {
+                                "key": "totals",
+                                "outcomes": [
+                                    {"name": "Over", "point": 2.5, "price": 1.78},
+                                    {"name": "Under", "point": 2.5, "price": 2.05},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+        ]
+        import json as _json
+
+        fake_resp = MagicMock()
+        fake_resp.raise_for_status.return_value = None
+        fake_resp.headers = {"x-requests-remaining": "490"}
+        fake_resp.iter_content.return_value = [_json.dumps(mock_events).encode("utf-8")]
+
+        live_app = create_app(
+            service=self.service,
+            rate_limiter=SlidingWindowRateLimiter(predict_limit=100, read_limit=100),
+            odds_client=OddsApiClient(api_key="MOCK_KEY"),
+            frontend_dist_dir="__nonexistent__",
+        )
+        live_client = TestClient(live_app, base_url="http://localhost")
+        with patch("src.web.odds_client.requests.get", return_value=fake_resp):
+            r_live = live_client.get("/api/upcoming-fixtures")
+
+        self.assertEqual(r_live.status_code, 200)
+        body = r_live.json()
+        self.assertTrue(body["available"])
+        self.assertEqual(len(body["fixtures"]), 1)
+        fix = body["fixtures"][0]
+        self.assertEqual(fix["home_team"], "Arsenal")
+        self.assertEqual(fix["away_team"], "Man United")
+        self.assertEqual(fix["match_date"], "2026-12-20")
+        self.assertEqual([b["key"] for b in fix["bookmakers"]], ["market_average", "betway"])
+
+        # Feed the fetched Betway odds straight into POST /api/predict
+        betway = fix["bookmakers"][1]
+        r_pred = live_client.post(
+            "/api/predict",
+            json={
+                "home_team": fix["home_team"],
+                "away_team": fix["away_team"],
+                "match_date": fix["match_date"],
+                "odds": betway["odds_1x2"],
+                "over_under_2_5_odds": betway["over_under_2_5_odds"],
+            },
+        )
+        self.assertEqual(r_pred.status_code, 200)
+        pred_body = r_pred.json()
+        self.assertIsNotNone(pred_body["market_ev"]["match_result_1x2"])
+        self.assertIsNotNone(pred_body["market_ev"]["over_under_2_5"])
+        self.assertIsNone(pred_body["market_ev"]["btts"])
 
 
 if __name__ == "__main__":

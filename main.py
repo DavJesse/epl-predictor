@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
+from src.config import PROJECT_ROOT
 from src.data.loader import download_data
 from src.features.build_features import build_and_save_features
 from src.models.train_ensemble import run_walk_forward_backtest, train_and_save_ensemble
@@ -93,11 +95,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "serve":
         import uvicorn
 
+        dotenv_path = os.path.join(PROJECT_ROOT, ".env")
         uvicorn.run(
             "src.web.app:app",
             host=args.host,
             port=args.port,
             reload=args.reload,
+            env_file=dotenv_path if os.path.isfile(dotenv_path) else None,
         )
     return 0
 

@@ -8,7 +8,7 @@ Probabilistic English Premier League (EPL) match outcome and scoreline predictor
 * **Zero Train/Serve Skew:** Batch training (`compute_features`), CLI inference (`extract_upcoming_match_features`), and the FastAPI in-memory service (`PredictorService`) execute the same `TeamStateTracker` logic.
 * **No Odds Features:** Bookmaker odds are excluded from model inputs and used strictly as an evaluation benchmark (`AvgH/AvgD/AvgA`, `PSH/PSD/PSA`) and for post-prediction Expected Value (EV) analysis.
 * **Pure-JSON Model Persistence:** The production ensemble (`models_registry/ensemble_bundle.json`, `models_registry/outcome_model_xgb.json`, `models_registry/feature_schema.json`) is stored strictly as JSON with explicit feature schema validation—no pickle deserialization.
-* **Read-Only Public Showcase Security:** Strict CSP (self-hosted fonts & bundled assets, zero `unsafe-inline`), `TrustedHostMiddleware`, explicit CORS allow-lists, per-IP sliding-window rate limiting, method allow-listing (`GET`/`POST`), and zero per-request outbound HTTP calls.
+* **Read-Only Public Showcase Security:** Strict CSP (self-hosted fonts & bundled assets, zero `unsafe-inline`), `TrustedHostMiddleware`, explicit CORS allow-lists, per-IP sliding-window rate limiting, method allow-listing (`GET`/`POST`), and optional TTL-cached live odds fetching (never per-request).
 
 ## Walk-Forward Benchmarks (Zero Odds Features)
 
@@ -56,7 +56,10 @@ python main.py predict --home "Arsenal" --away "Man United" --odds-home 1.37 --o
 
 ### Local Development (Two Terminals)
 ```bash
-# Terminal 1: FastAPI backend on http://127.0.0.1:8000
+# Optional: copy .env.example to .env and add ODDS_API_KEY for live upcoming fixtures & odds
+cp .env.example .env
+
+# Terminal 1: FastAPI backend on http://127.0.0.1:8000 (auto-loads .env if present)
 source venv/bin/activate
 python main.py serve
 
@@ -86,6 +89,9 @@ python scripts/export_openapi.py
 | `EPL_TRUST_PROXY_HEADERS` | `false` | Set `true` behind a trusted reverse proxy (`X-Forwarded-For` / `X-Forwarded-Proto`) |
 | `EPL_HTTPS` | `false` | Set `true` to emit `Strict-Transport-Security` |
 | `EPL_ENABLE_DOCS` | `false` | Set `true` to expose interactive Swagger UI at `/api/docs` |
+| `ODDS_API_KEY` | *(unset)* | Optional [The Odds API v4](https://the-odds-api.com/) key enabling upcoming gameweek fixture selection and multi-bookmaker odds auto-fill (`GET /api/upcoming-fixtures`) |
+| `EPL_ODDS_REGIONS` | `uk,eu` | Comma-separated bookmaker regions (`uk`, `eu`, `us`, `au`) for The Odds API |
+| `EPL_ODDS_CACHE_TTL_SECONDS` | `1800` | Server-side TTL cache duration in seconds (`300`–`86400`) protecting API quota |
 
 ### Docker Deployment
 ```bash

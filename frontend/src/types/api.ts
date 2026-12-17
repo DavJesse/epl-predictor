@@ -245,3 +245,34 @@ export interface BenchmarksResponse {
   market_benchmarks: BenchmarkMetrics[];
   goal_market_benchmarks: GoalMarketBenchmarks | null;
 }
+
+export interface BookmakerSummary {
+  key: string;
+  title: string;
+}
+
+export interface BookmakerOddsEntry {
+  key: string;
+  title: string;
+  last_update: string | null;
+  odds_1x2: OddsInput | null;
+  over_under_2_5_odds: OverUnderOddsInput | null;
+}
+
+export interface UpcomingFixture {
+  id: string;
+  commence_time: string;
+  match_date: string;
+  home_team: string;
+  away_team: string;
+  bookmakers: BookmakerOddsEntry[];
+}
+
+export interface UpcomingFixturesResponse {
+  available: boolean;
+  message: string | null;
+  cached_at_utc: string | null;
+  cache_ttl_seconds: number;
+  fixtures: UpcomingFixture[];
+  available_bookmakers: BookmakerSummary[];
+}

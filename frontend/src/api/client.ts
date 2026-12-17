@@ -4,6 +4,7 @@ import type {
   PredictRequest,
   PredictResponse,
   TeamsResponse,
+  UpcomingFixturesResponse,
 } from '../types/api';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
@@ -59,6 +60,15 @@ export function fetchTeams(signal?: AbortSignal): Promise<TeamsResponse> {
 
 export function fetchBenchmarks(signal?: AbortSignal): Promise<BenchmarksResponse> {
   return requestJson<BenchmarksResponse>('/api/benchmarks', { method: 'GET', signal });
+}
+
+export function fetchUpcomingFixtures(
+  signal?: AbortSignal,
+): Promise<UpcomingFixturesResponse> {
+  return requestJson<UpcomingFixturesResponse>('/api/upcoming-fixtures', {
+    method: 'GET',
+    signal,
+  });
 }
 
 export function postPredict(

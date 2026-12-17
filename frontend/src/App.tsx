@@ -1,7 +1,14 @@
 import { AlertCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ApiError, fetchBenchmarks, fetchHealth, fetchTeams, postPredict } from './api/client';
+import {
+  ApiError,
+  fetchBenchmarks,
+  fetchHealth,
+  fetchTeams,
+  fetchUpcomingFixtures,
+  postPredict,
+} from './api/client';
 import { BenchmarksView } from './components/BenchmarksView';
 import { EvAnalysisPanel } from './components/EvAnalysisPanel';
 import { MatchSelectorForm } from './components/MatchSelectorForm';
@@ -17,6 +24,7 @@ import type {
   PredictRequest,
   PredictResponse,
   TeamsResponse,
+  UpcomingFixturesResponse,
 } from './types/api';
 
 export default function App() {
@@ -25,6 +33,8 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [teams, setTeams] = useState<TeamsResponse | null>(null);
   const [benchmarks, setBenchmarks] = useState<BenchmarksResponse | null>(null);
+  const [upcomingFixtures, setUpcomingFixtures] =
+    useState<UpcomingFixturesResponse | null>(null);
 
   const [homeTeam, setHomeTeam] = useState('');
   const [awayTeam, setAwayTeam] = useState('');
@@ -70,14 +80,16 @@ export default function App() {
       setBootLoading(true);
       setErrorMessage(null);
       try {
-        const [healthRes, teamsRes, benchRes] = await Promise.all([
+        const [healthRes, teamsRes, benchRes, upcomingRes] = await Promise.all([
           fetchHealth(controller.signal),
           fetchTeams(controller.signal),
           fetchBenchmarks(controller.signal),
+          fetchUpcomingFixtures(controller.signal).catch(() => null),
         ]);
         setHealth(healthRes);
         setTeams(teamsRes);
         setBenchmarks(benchRes);
+        setUpcomingFixtures(upcomingRes);
 
         const activeNames = teamsRes.active_teams.map((t) => t.name);
         const defaultHome = activeNames.includes('Arsenal')
@@ -158,6 +170,7 @@ export default function App() {
               <MatchSelectorForm
                 activeTeams={teams.active_teams}
                 historicalTeams={teams.historical_teams}
+                upcomingFixtures={upcomingFixtures}
                 homeTeam={homeTeam}
                 awayTeam={awayTeam}
                 loading={predictLoading}
