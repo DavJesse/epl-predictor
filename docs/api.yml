@@ -120,6 +120,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/upcoming-fixtures:
+    get:
+      tags:
+      - Fixtures
+      summary: List upcoming EPL gameweek fixtures with cached multi-bookmaker 1X2
+        and Over/Under 2.5 odds
+      operationId: get_upcoming_fixtures_api_upcoming_fixtures_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpcomingFixturesResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     BenchmarkMetrics:
@@ -268,6 +294,54 @@ components:
       - xgboost
       - temperature
       title: BlendWeightsPayload
+    BookmakerOddsEntry:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: Bookmaker key (e.g., 'betway', 'bet365', 'market_average').
+        title:
+          type: string
+          title: Title
+          description: Bookmaker display title.
+        last_update:
+          title: Last Update
+          description: UTC ISO timestamp of last bookmaker update.
+          type: string
+          nullable: true
+        odds_1x2:
+          description: 3-way Match Result (1X2) decimal odds.
+          allOf:
+          - $ref: '#/components/schemas/OddsInput'
+          nullable: true
+        over_under_2_5_odds:
+          description: 2-way Over/Under 2.5 Goals decimal odds (strictly line 2.5).
+          allOf:
+          - $ref: '#/components/schemas/OverUnderOddsInput'
+          nullable: true
+      type: object
+      required:
+      - key
+      - title
+      title: BookmakerOddsEntry
+      description: Decimal odds offered by a single bookmaker (or synthesized market
+        average) for one fixture.
+    BookmakerSummary:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: Machine-readable bookmaker key (e.g., 'betway', 'market_average').
+        title:
+          type: string
+          title: Title
+          description: Human-readable bookmaker name (e.g., 'Betway').
+      type: object
+      required:
+      - key
+      - title
+      title: BookmakerSummary
+      description: Identifier and display title for an available bookmaker firm.
     BttsBenchmarks:
       properties:
         dixon_coles:
@@ -1216,6 +1290,84 @@ components:
       - historical_teams
       title: TeamsResponse
       description: Canonical clubs available for match prediction.
+    UpcomingFixture:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: Upstream fixture identifier.
+        commence_time:
+          type: string
+          title: Commence Time
+          description: Scheduled kickoff timestamp in UTC ISO-8601 format.
+        match_date:
+          type: string
+          title: Match Date
+          description: Fixture date in YYYY-MM-DD format for prediction requests.
+        home_team:
+          type: string
+          title: Home Team
+          description: Canonical home club name matching the ML model.
+        away_team:
+          type: string
+          title: Away Team
+          description: Canonical away club name matching the ML model.
+        bookmakers:
+          items:
+            $ref: '#/components/schemas/BookmakerOddsEntry'
+          type: array
+          title: Bookmakers
+          description: Available bookmaker odds (Market Average first, then individual
+            firms).
+      type: object
+      required:
+      - id
+      - commence_time
+      - match_date
+      - home_team
+      - away_team
+      - bookmakers
+      title: UpcomingFixture
+      description: A scheduled upcoming EPL match with canonical club names and per-bookmaker
+        odds.
+    UpcomingFixturesResponse:
+      properties:
+        available:
+          type: boolean
+          title: Available
+          description: True when live upcoming fixtures were loaded successfully.
+        message:
+          title: Message
+          description: Status or fallback notice for the user.
+          type: string
+          nullable: true
+        cached_at_utc:
+          title: Cached At Utc
+          description: UTC ISO timestamp when odds were cached.
+          type: string
+          nullable: true
+        cache_ttl_seconds:
+          type: integer
+          title: Cache Ttl Seconds
+          description: Server-side cache TTL in seconds.
+        fixtures:
+          items:
+            $ref: '#/components/schemas/UpcomingFixture'
+          type: array
+          title: Fixtures
+          description: Chronologically sorted upcoming matches.
+        available_bookmakers:
+          items:
+            $ref: '#/components/schemas/BookmakerSummary'
+          type: array
+          title: Available Bookmakers
+          description: Distinct bookmakers available across returned fixtures.
+      type: object
+      required:
+      - available
+      - cache_ttl_seconds
+      title: UpcomingFixturesResponse
+      description: Response returned by GET /api/upcoming-fixtures.
 servers:
 - url: http://127.0.0.1:8000
   description: Local FastAPI server
